@@ -335,4 +335,4 @@ export const RHYME_GAME_WORDS = [
 ]
 
 export const COWRITER_NOTE =
-  'The co-writer is a local, offline spark engine: it builds ideas from the built-in pronunciation dictionary and vibe word kits, not a cloud language model.'
+  'The co-writer is a local, offline spark engine: it builds ideas from the built-in pronunciation dictionary and genre word kits, not a cloud language model.'

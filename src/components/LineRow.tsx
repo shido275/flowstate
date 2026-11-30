@@ -368,7 +368,7 @@ export default function LineRow({
             </div>
             {sparkOptions.length ? (
               <>
-                <p className="pop-hint">Rewrites in your {song.vibe} vibe. The original is kept as a draft.</p>
+                <p className="pop-hint">Rewrites in your {song.vibe} genre. The original is kept as a draft.</p>
                 {sparkOptions.map((opt, i) => (
                   <button
                     key={i}

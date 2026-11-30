@@ -13,9 +13,9 @@ Installers:
     # Every release has this shape, built by electron-builder's artifactName:
     # https://github.com/<owner>/<repo>/releases/download/v<version>/Flowstate-Setup-<version>.exe
     InstallerUrl: https://github.com/shido275/flowstate/releases/download/v1.0.0/Flowstate-Setup-1.0.0.exe
-    # Replace with the hash from the 1.0.0 release's SHA256SUMS.txt. Deliberately
-    # not 64 hex characters so `winget validate` fails if this is submitted as-is.
-    InstallerSha256: REPLACE_WITH_SHA256_FROM_THE_1_0_0_RELEASE
+    # Copied from the 1.0.0 release's SHA256SUMS.txt, and that file is produced by
+    # hashing the installer the release job actually uploaded.
+    InstallerSha256: fd5c2efffb760064ac83166f68c6abc60753c8c587faf4f92aa2315928b194b0
     InstallerSwitches:
       Silent: /S
       SilentWithProgress: /S

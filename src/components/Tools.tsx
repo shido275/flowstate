@@ -387,11 +387,11 @@ function CowriteTool({
     <div className="tool-pane">
       <p className="tool-lead">
         A local, offline spark engine. It rhymes against the pronunciation dictionary and your
-        {v === 'lyrical' ? ' lyrical' : ` ${v}`} vibe; you decide what stays.
+        {v === 'lyrical' ? ' lyrical' : ` ${v}`} genre; you decide what stays.
       </p>
       <div className="cowrite-controls">
         <label className="field">
-          <span className="field-label">Vibe</span>
+          <span className="field-label">Genre</span>
           <select className="select" value={v} onChange={(e) => setV(e.target.value as Vibe)}>
             {VIBE_OPTIONS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
           </select>

@@ -506,12 +506,12 @@ function CreateSongDialog({
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
         <div className="field">
-          <span className="field-label">Vibe</span>
+          <span className="field-label">Genre</span>
           <Segmented
             value={vibe}
             onChange={setVibe}
             options={VIBE_OPTIONS.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
-            ariaLabel="Song vibe"
+            ariaLabel="Song genre"
           />
         </div>
         <div className="field-row">
