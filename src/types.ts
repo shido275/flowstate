@@ -1,5 +1,5 @@
 export type SectionKind = 'intro' | 'verse' | 'pre' | 'hook' | 'bridge' | 'outro'
-export type Vibe = 'trap' | 'drill' | 'lyrical' | 'melodic'
+export type Genre = 'trap' | 'drill' | 'lyrical' | 'melodic'
 export type RhymeMode = 'off' | 'strict' | 'rap' | 'loose'
 export type BeatStyle = 'trap' | 'drill' | 'boom' | 'lofi'
 export type Theme = 'light' | 'dark' | 'system'
@@ -43,7 +43,7 @@ export interface Song {
   /** Full-song vocal takes, recorded in the booth. */
   takes: Take[]
   folder: string
-  vibe: Vibe
+  genre: Genre
   bpm: number
   beatStyle: BeatStyle
   topic: string
@@ -104,7 +104,7 @@ export const SECTION_LABELS: Record<SectionKind, string> = {
   outro: 'Outro',
 }
 
-export const VIBE_LABELS: Record<Vibe, string> = {
+export const GENRE_LABELS: Record<Genre, string> = {
   trap: 'Trap',
   drill: 'Drill',
   lyrical: 'Lyrical',
@@ -112,7 +112,7 @@ export const VIBE_LABELS: Record<Vibe, string> = {
 }
 
 export const SECTION_OPTIONS = Object.keys(SECTION_LABELS) as SectionKind[]
-export const VIBE_OPTIONS = Object.keys(VIBE_LABELS) as Vibe[]
+export const GENRE_OPTIONS = Object.keys(GENRE_LABELS) as Genre[]
 export const BEAT_OPTIONS: { id: BeatStyle; label: string }[] = [
   { id: 'trap', label: 'Trap' },
   { id: 'drill', label: 'Drill' },
@@ -160,7 +160,7 @@ export function newSong(opts: Partial<Song> = {}): Song {
     sections: [blankSection('verse', 'Verse 1'), blankSection('hook', 'Hook')],
     takes: [],
     folder: 'Drafts',
-    vibe: 'trap',
+    genre: 'trap',
     bpm: 90,
     beatStyle: 'trap',
     topic: '',

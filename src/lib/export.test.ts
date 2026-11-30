@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { songToJson, songToLrc, songToMarkdown, songToText } from './export'
+import { parseBackup, songToJson, songToLrc, songToMarkdown, songToText } from './export'
 import { blankLine, blankSection, newSong } from '../types'
 
 const song = newSong({
@@ -40,5 +40,26 @@ describe('song exports', () => {
   it('round-trips through the song JSON', () => {
     const parsed = JSON.parse(songToJson(song)) as { song: { id: string } }
     expect(parsed.song.id).toBe(song.id)
+  })
+
+  it('writes the renamed genre field and never the old one', () => {
+    const json = songToJson(song)
+    expect(json).toContain('"genre"')
+    expect(json).not.toContain('"vibe"')
+  })
+
+  it('reads a backup written before the field was renamed', () => {
+    const backup = {
+      app: 'flowstate',
+      songs: [
+        {
+          id: 'old', title: 'Old', sections: [], takes: [], folder: 'Drafts',
+          vibe: 'drill', bpm: 90, beatStyle: 'trap', topic: '', keywords: [],
+          notes: '', createdAt: 1, updatedAt: 1,
+        },
+      ],
+    }
+    const state = parseBackup(JSON.stringify(backup))
+    expect(state.songs[0].genre).toBe('drill')
   })
 })

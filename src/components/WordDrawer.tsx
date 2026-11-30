@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, X } from 'lucide-react'
-import type { Vibe } from '../types'
+import type { Genre } from '../types'
 import {
   analyzeWord, endWord, findRhymes, lineSyllables, sameSyllableWords,
 } from '../lib/engine'
-import { SWAPS, MULTI_PHRASES, VIBE_SWAPS } from '../lib/wordbank'
+import { SWAPS, MULTI_PHRASES, GENRE_SWAPS } from '../lib/wordbank'
 import { IconButton, Segmented, Sheet } from './ui'
 import type { WordTarget } from './LineRow'
 
@@ -13,12 +13,12 @@ type RhymeKind = 'perfect' | 'multi' | 'slant'
 
 interface Props {
   target: WordTarget | null
-  vibe: Vibe
+  genre: Genre
   onClose: () => void
   onApply: (replacement: string) => void
 }
 
-export default function WordDrawer({ target, vibe, onClose, onApply }: Props) {
+export default function WordDrawer({ target, genre, onClose, onApply }: Props) {
   const [tab, setTab] = useState<Tab>('rhymes')
   const [kind, setKind] = useState<RhymeKind>('perfect')
 
@@ -28,9 +28,9 @@ export default function WordDrawer({ target, vibe, onClose, onApply }: Props) {
   const swaps = useMemo(() => {
     if (!target) return []
     const direct = SWAPS[target.word.toLowerCase()] ?? []
-    const vibeWords = VIBE_SWAPS[vibe] ?? []
-    return Array.from(new Set([...direct, ...vibeWords])).slice(0, 36)
-  }, [target?.word, vibe])
+    const genreWords = GENRE_SWAPS[genre] ?? []
+    return Array.from(new Set([...direct, ...genreWords])).slice(0, 36)
+  }, [target?.word, genre])
 
   const multis = useMemo(() => {
     if (!target) return []
@@ -128,7 +128,7 @@ export default function WordDrawer({ target, vibe, onClose, onApply }: Props) {
           <>
             {swaps.length ? (
               <>
-                <p className="group-caption">Same-meaning swaps and {vibe} vocabulary</p>
+                <p className="group-caption">Same-meaning swaps and {genre} vocabulary</p>
                 <div className="chip-cloud">
                   {swaps.map((s) => (
                     <button key={s} className="word-chip is-alt" onClick={() => onApply(s)}>{s}</button>

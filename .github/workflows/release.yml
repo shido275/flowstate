@@ -41,8 +41,8 @@ jobs:
             "$hash  $($_.Name)"
           }
           # LF endings on purpose: Set-Content writes CRLF, and `sha256sum -c` then
-          # rejects every line on Linux and macOS. The APK's hash is appended to
-          # this same file by the android job below.
+          # rejects every line on Linux and macOS. The APK and DMG hashes are
+          # appended to this same file by the android and macos jobs.
           # UTF-8 without a BOM, written explicitly: `sha256sum -c` reads the first
           # line as part of the hash if a BOM is there.
           [IO.File]::WriteAllText("release/SHA256SUMS.txt", ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
@@ -175,6 +175,58 @@ jobs:
           overwrite_files: true
           files: |
             Flowstate-*-debug.apk
+            SHA256SUMS.txt
+
+  # A universal macOS build, so one DMG installs on Intel and Apple Silicon. It
+  # waits on `android` because both jobs append to the same SHA256SUMS.txt: each
+  # one downloads what the previous job uploaded before adding its own line.
+  macos:
+    needs: android
+    if: always() && (needs.android.result == 'success' || needs.android.result == 'skipped')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Sync is build-time configuration, exactly as in the desktop and web builds.
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      # The app is ad-hoc signed, not notarised: there is no Apple Developer ID
+      # here, and macOS will not launch a bundle with no signature at all.
+      - run: npx electron-builder --mac --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: release/*.dmg
+          if-no-files-found: error
+
+      - name: Add the DMG hash to the release checksums
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern SHA256SUMS.txt --clobber -D .
+          # Drop a DMG line from an earlier run of this tag, then hash from inside
+          # release/ so the file is listed by name and not by path. shasum's
+          # two-space separator is what `shasum -a 256 -c` expects.
+          grep -v '  Flowstate-.*\.dmg$' SHA256SUMS.txt > SHA256SUMS.tmp || true
+          mv SHA256SUMS.tmp SHA256SUMS.txt
+          (cd release && shasum -a 256 *.dmg) >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          overwrite_files: true
+          files: |
+            release/*.dmg
             SHA256SUMS.txt
 
   # Opens the microsoft/winget-pkgs update PR for the release that the windows

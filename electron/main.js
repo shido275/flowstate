@@ -210,8 +210,17 @@ async function handlePrint(event, payload) {
 
 function buildMenu() {
   /** @type {Electron.MenuItemConstructorOptions[]} */
-  const template = [
-    { label: 'File', submenu: [{ role: 'quit' }] },
+  const template = []
+  // macOS puts About, Hide, Services and Quit in a menu named after the app, and
+  // without it the menu bar starts at File. Windows and Linux have no such menu.
+  if (process.platform === 'darwin') template.push({ role: 'appMenu' })
+  template.push(
+    {
+      label: 'File',
+      // Closing the last window quits elsewhere; on macOS the app stays in the
+      // dock and Cmd+Q (in the app menu) is how you leave.
+      submenu: [{ role: process.platform === 'darwin' ? 'close' : 'quit' }],
+    },
     {
       label: 'Edit',
       submenu: [
@@ -237,7 +246,7 @@ function buildMenu() {
         { role: 'togglefullscreen' },
       ],
     },
-  ]
+  )
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
@@ -294,7 +303,8 @@ function main() {
   })
 
   app.on('window-all-closed', () => {
-    app.quit()
+    // A Mac app with no windows stays in the dock; `activate` reopens the window.
+    if (process.platform !== 'darwin') app.quit()
   })
 
   void app.whenReady().then(() => {

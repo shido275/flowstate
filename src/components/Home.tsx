@@ -3,11 +3,11 @@ import {
   Cloud, CloudOff, Flame, Folder, ListFilter, Moon, MoreHorizontal, Music2, Plus, RotateCcw,
   Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
 } from 'lucide-react'
-import type { Settings, Song, Vibe } from '../types'
-import { VIBE_OPTIONS, lineCount, todayKey } from '../types'
+import type { Settings, Song, Genre } from '../types'
+import { GENRE_OPTIONS, lineCount, todayKey } from '../types'
 import { formatRelative, greeting } from '../lib/storage'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
-import { IconButton, Segmented, Sheet, WaveMark } from './ui'
+import { BpmInput, IconButton, Segmented, Sheet, WaveMark } from './ui'
 import SettingsSheet from './SettingsSheet'
 import CloudSheet from './CloudSheet'
 
@@ -21,7 +21,7 @@ interface Props {
   streak: number
   streakDays: string[]
   resolvedTheme: string
-  onCreateSong: (opts: { title: string; folder: string; vibe: Vibe; bpm: number }) => void
+  onCreateSong: (opts: { title: string; folder: string; genre: Genre; bpm: number }) => void
   onOpenSong: (id: string) => void
   onRenameSong: (id: string, title: string) => void
   onMoveSong: (id: string, folder: string) => void
@@ -320,7 +320,7 @@ export default function Home(props: Props) {
                 <p className="song-snippet">{snippetOf(song) || 'Tap to begin writing…'}</p>
                 <div className="card-foot">
                   <span>{lineCount(song)} bars</span>
-                  <span>{song.vibe} · {song.bpm} BPM</span>
+                  <span>{song.genre} · {song.bpm} BPM</span>
                 </div>
                 {isTrash && (
                   <div className="trash-actions" onClick={(e) => e.stopPropagation()}>
@@ -473,17 +473,17 @@ function CreateSongDialog({
   onClose: () => void
   folders: string[]
   defaultBpm: number
-  onCreate: (opts: { title: string; folder: string; vibe: Vibe; bpm: number }) => void
+  onCreate: (opts: { title: string; folder: string; genre: Genre; bpm: number }) => void
 }) {
   const [title, setTitle] = useState('')
   const [folder, setFolder] = useState('Drafts')
-  const [vibe, setVibe] = useState<Vibe>('trap')
+  const [genre, setGenre] = useState<Genre>('trap')
   const [bpm, setBpm] = useState(defaultBpm)
 
   const submit = () => {
-    onCreate({ title: title.trim() || 'Untitled song', folder: folder.trim() || 'Drafts', vibe, bpm })
+    onCreate({ title: title.trim() || 'Untitled song', folder: folder.trim() || 'Drafts', genre, bpm })
     setTitle('')
-    setVibe('trap')
+    setGenre('trap')
     setFolder('Drafts')
   }
 
@@ -508,9 +508,9 @@ function CreateSongDialog({
         <div className="field">
           <span className="field-label">Genre</span>
           <Segmented
-            value={vibe}
-            onChange={setVibe}
-            options={VIBE_OPTIONS.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
+            value={genre}
+            onChange={setGenre}
+            options={GENRE_OPTIONS.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
             ariaLabel="Song genre"
           />
         </div>
@@ -530,14 +530,7 @@ function CreateSongDialog({
           <label className="field bpm-field">
             <span className="field-label">Tempo</span>
             <div className="bpm-input">
-              <input
-                type="number"
-                min={40}
-                max={220}
-                className="text-input"
-                value={bpm}
-                onChange={(e) => setBpm(Math.max(40, Math.min(220, Number(e.target.value) || 90)))}
-              />
+              <BpmInput className="text-input" value={bpm} onChange={setBpm} />
               <span>BPM</span>
             </div>
           </label>

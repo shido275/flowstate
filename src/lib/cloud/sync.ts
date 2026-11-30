@@ -1,4 +1,5 @@
 import type { AppState, Snippet, Settings, Song } from '../../types'
+import { normalizeSong } from '../storage'
 
 /** The shape of a row in public.songs as the client reads it. */
 export interface RemoteSong {
@@ -68,8 +69,10 @@ export function mergeSongs(localSongs: Song[], remoteRows: RemoteSong[]): MergeR
   const remoteById = new Map<string, RemoteSong>()
   for (const row of remoteRows) {
     if (!isSongRow(row)) continue
-    const known = remoteById.get(row.doc.id)
-    if (!known || Number(row.revision) > Number(known.revision)) remoteById.set(row.doc.id, row)
+    // A row written before the field was renamed still carries `vibe` in its doc.
+    const doc = normalizeSong(row.doc)
+    const known = remoteById.get(doc.id)
+    if (!known || Number(row.revision) > Number(known.revision)) remoteById.set(doc.id, { ...row, doc })
   }
 
   const songs: Song[] = []

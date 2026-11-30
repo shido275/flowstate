@@ -3,8 +3,8 @@ import {
   Activity, ArrowDown, ArrowUp, Bookmark, BookOpen, Copy, Dices, Download, Gauge, Hash, Layers,
   Lightbulb, List, Plus, RefreshCw, Search, Sparkles, Timer, Trash2, Wand2, X,
 } from 'lucide-react'
-import type { Section, SectionKind, Snippet, Song, Vibe } from '../types'
-import { SECTION_LABELS, SECTION_OPTIONS, VIBE_OPTIONS, blankLine, blankSection } from '../types'
+import type { Section, SectionKind, Snippet, Song, Genre } from '../types'
+import { SECTION_LABELS, SECTION_OPTIONS, GENRE_OPTIONS, blankLine, blankSection } from '../types'
 import {
   analyzePastedText, coachSong, coWrite, generateIdea, gameCheck, rateSong,
   type CowriteKind,
@@ -27,7 +27,7 @@ interface Props {
   open: boolean
   initialTab: ToolTab
   song: Song
-  vibe: Vibe
+  genre: Genre
   dark: boolean
   snippets: Snippet[]
   onClose: () => void
@@ -63,7 +63,7 @@ function dailyGameWord() {
 }
 
 export default function Tools({
-  open, initialTab, song, vibe, dark, snippets, onClose, onUpdateSong, onNotify, onJumpToLine,
+  open, initialTab, song, genre, dark, snippets, onClose, onUpdateSong, onNotify, onJumpToLine,
   onAddSnippet, onRemoveSnippet,
 }: Props) {
   const [tab, setTab] = useState<ToolTab>(initialTab)
@@ -115,7 +115,7 @@ export default function Tools({
             {tab === 'coach' && <CoachTool song={song} onJumpToLine={onJumpToLine} onClose={onClose} />}
             {tab === 'rate' && <RateTool song={song} />}
             {tab === 'cowrite' && (
-              <CowriteTool song={song} vibe={vibe} onUpdateSong={onUpdateSong} onNotify={onNotify} onCopy={copy} />
+              <CowriteTool song={song} genre={genre} onUpdateSong={onUpdateSong} onNotify={onNotify} onCopy={copy} />
             )}
             {tab === 'practice' && <PracticeTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'ideas' && <IdeasTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
@@ -354,15 +354,15 @@ const COWRITE_ACTIONS: { id: CowriteKind; label: string; hint: string }[] = [
 ]
 
 function CowriteTool({
-  song, vibe, onUpdateSong, onNotify, onCopy,
+  song, genre, onUpdateSong, onNotify, onCopy,
 }: {
   song: Song
-  vibe: Vibe
+  genre: Genre
   onUpdateSong: (s: Song) => void
   onNotify: (m: string) => void
   onCopy: (t: string, l?: string) => void
 }) {
-  const [v, setV] = useState<Vibe>(vibe)
+  const [pickedGenre, setPickedGenre] = useState<Genre>(genre)
   const [kind, setKind] = useState<CowriteKind>('complete')
   const [sectionId, setSectionId] = useState(song.sections[0]?.id ?? '')
   const [draftText, setDraftText] = useState('')
@@ -370,8 +370,8 @@ function CowriteTool({
   const section = song.sections.find((s) => s.id === sectionId) ?? song.sections[0]
   const previous = section ? section.lines.map((l) => l.text).filter((t) => t.trim()) : []
   const options = useMemo(
-    () => coWrite(kind, v, previous, draftText || previous[previous.length - 1] || ''),
-    [kind, v, previous, draftText, nonce],
+    () => coWrite(kind, pickedGenre, previous, draftText || previous[previous.length - 1] || ''),
+    [kind, pickedGenre, previous, draftText, nonce],
   )
 
   const addLine = (text: string) => {
@@ -387,13 +387,13 @@ function CowriteTool({
     <div className="tool-pane">
       <p className="tool-lead">
         A local, offline spark engine. It rhymes against the pronunciation dictionary and your
-        {v === 'lyrical' ? ' lyrical' : ` ${v}`} genre; you decide what stays.
+        {pickedGenre === 'lyrical' ? ' lyrical' : ` ${pickedGenre}`} genre; you decide what stays.
       </p>
       <div className="cowrite-controls">
         <label className="field">
           <span className="field-label">Genre</span>
-          <select className="select" value={v} onChange={(e) => setV(e.target.value as Vibe)}>
-            {VIBE_OPTIONS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
+          <select className="select" value={pickedGenre} onChange={(e) => setPickedGenre(e.target.value as Genre)}>
+            {GENRE_OPTIONS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
           </select>
         </label>
         <label className="field">
@@ -703,7 +703,7 @@ function SongTool({
         <div className="reader-head">
           <div>
             <h3>{song.title}</h3>
-            <span className="eyebrow">{song.vibe} · {song.bpm} BPM · {song.folder}</span>
+            <span className="eyebrow">{song.genre} · {song.bpm} BPM · {song.folder}</span>
           </div>
           <button className="ghost-btn sm" onClick={onOpenStructure}><Layers size={13} /> Structure</button>
         </div>

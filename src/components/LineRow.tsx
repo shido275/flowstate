@@ -230,8 +230,8 @@ export default function LineRow({
   }
 
   const sparkOptions = useMemo(
-    () => (sparkOpen ? coWrite('rewrite', song.vibe, [prevText], line.text) : []),
-    [sparkOpen, song.vibe, prevText, line.text],
+    () => (sparkOpen ? coWrite('rewrite', song.genre, [prevText], line.text) : []),
+    [sparkOpen, song.genre, prevText, line.text],
   )
 
   const openWord = () => {
@@ -368,7 +368,7 @@ export default function LineRow({
             </div>
             {sparkOptions.length ? (
               <>
-                <p className="pop-hint">Rewrites in your {song.vibe} genre. The original is kept as a draft.</p>
+                <p className="pop-hint">Rewrites in your {song.genre} genre. The original is kept as a draft.</p>
                 {sparkOptions.map((opt, i) => (
                   <button
                     key={i}

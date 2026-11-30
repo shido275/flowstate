@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Line, Section, Settings, Song, Take, Vibe } from './types'
+import type { AppState, Line, Section, Settings, Song, Take, Genre } from './types'
 import { blankLine, newSong, streakCount, uid } from './types'
 import {
   STATE_KEY,
@@ -329,11 +329,11 @@ export default function App() {
   )
 
   const createSong = useCallback(
-    (opts: { title: string; folder: string; vibe: Vibe; bpm: number }) => {
+    (opts: { title: string; folder: string; genre: Genre; bpm: number }) => {
       const song = newSong({
         title: opts.title.trim() || 'Untitled song',
         folder: opts.folder || 'Drafts',
-        vibe: opts.vibe,
+        genre: opts.genre,
         bpm: opts.bpm,
         beatStyle: stateRef.current.settings.beatStyle,
         sections: [

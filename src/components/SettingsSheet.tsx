@@ -5,7 +5,7 @@ import { BEAT_OPTIONS } from '../types'
 import { PHONE_RE } from '../lib/engine'
 import { storageInfo, type StorageInfo } from '../lib/storage'
 import { COWRITER_NOTE } from '../lib/wordbank'
-import { IconButton, Segmented, Sheet, Switch } from './ui'
+import { BPM_MAX, BPM_MIN, IconButton, Segmented, Sheet, Switch } from './ui'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -227,8 +227,8 @@ export default function SettingsSheet({
             </div>
             <input
               type="range"
-              min={50}
-              max={180}
+              min={BPM_MIN}
+              max={BPM_MAX}
               value={settings.bpm}
               onChange={(e) => onUpdate({ bpm: Number(e.target.value) })}
             />

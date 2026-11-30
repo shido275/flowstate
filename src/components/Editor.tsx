@@ -24,7 +24,7 @@ import SongTakeSheet from './SongTakeSheet'
 import ShareSheet from './ShareSheet'
 import Teleprompter from './Teleprompter'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
-import { IconButton } from './ui'
+import { BpmInput, IconButton } from './ui'
 
 interface Props {
   song: Song
@@ -463,7 +463,7 @@ export default function Editor({
             spellCheck={false}
           />
           <div className="song-meta-line">
-            <button className="meta-chip" onClick={() => openTools('cowrite')}>{song.vibe}</button>
+            <button className="meta-chip" onClick={() => openTools('cowrite')}>{song.genre}</button>
             <span>·</span>
             <span>{song.bpm} BPM</span>
             <span>·</span>
@@ -629,14 +629,7 @@ export default function Editor({
           <span>{playing ? 'Stop' : 'Beat'}</span>
         </button>
         <div className="dock-tempo">
-          <input
-            type="number"
-            min={40}
-            max={220}
-            value={settings.bpm}
-            onChange={(e) => onUpdateSettings({ bpm: Math.max(40, Math.min(220, Number(e.target.value) || 90)) })}
-            aria-label="Tempo in BPM"
-          />
+          <BpmInput value={settings.bpm} onChange={(bpm) => onUpdateSettings({ bpm })} />
           <span>BPM</span>
           <button className="tap-btn" onClick={tapTempo} title="Tap tempo">TAP</button>
         </div>
@@ -665,7 +658,7 @@ export default function Editor({
 
       <WordDrawer
         target={wordTarget}
-        vibe={song.vibe}
+        genre={song.genre}
         onClose={() => setWordTarget(null)}
         onApply={applyWord}
       />
@@ -674,7 +667,7 @@ export default function Editor({
         open={toolsOpen}
         initialTab={toolsTab}
         song={song}
-        vibe={song.vibe}
+        genre={song.genre}
         dark={resolvedTheme === 'dark'}
         snippets={snippets}
         onClose={() => setToolsOpen(false)}

@@ -20,7 +20,8 @@
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "desktop": "npm run build && electron .",
-    "desktop:installer": "npm run build && electron-builder --win nsis --publish never"
+    "desktop:installer": "npm run build && electron-builder --win nsis --publish never",
+    "desktop:mac": "npm run build && electron-builder --mac --publish never"
   },
   "dependencies": {
     "@capacitor/core": "^8.6.2",

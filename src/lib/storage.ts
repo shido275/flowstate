@@ -1,5 +1,5 @@
-import type { AppState, Song } from '../types'
-import { DEFAULT_SETTINGS, emptyState, todayKey } from '../types'
+import type { AppState, Genre, Song } from '../types'
+import { DEFAULT_SETTINGS, GENRE_OPTIONS, emptyState, todayKey } from '../types'
 
 export const STATE_KEY = 'flowstate.state.v1'
 const DEVICE_KEY = 'flowstate.device.v1'
@@ -52,9 +52,24 @@ function numberMap(input: unknown): Record<string, number> {
   )
 }
 
-function normalizeSong(song: Song): Song {
-  return {
+/**
+ * Songs written before the field was renamed carry `vibe` instead of `genre`.
+ * That old key also travelled into JSON backups and into the `doc` of every
+ * cloud row, so each read folds it over: the choice is kept, and the key is
+ * dropped so the next save writes only `genre`.
+ *
+ * Every song that reaches the state or the merge goes through here, so a stored
+ * library migrates in place without a separate pass over localStorage.
+ */
+export function normalizeSong(song: Song): Song {
+  const legacy = song as Song & { vibe?: unknown }
+  const isGenre = (candidate: unknown): candidate is Genre => GENRE_OPTIONS.includes(candidate as Genre)
+  // A half-written doc can carry an unusable `genre` (`''`, null) next to a
+  // usable `vibe`; only fall back to the default when neither one is a genre.
+  const genre: Genre = isGenre(legacy.genre) ? legacy.genre : isGenre(legacy.vibe) ? legacy.vibe : 'trap'
+  const next: Song & { vibe?: unknown } = {
     ...song,
+    genre,
     takes: Array.isArray(song.takes) ? song.takes : [],
     sections: song.sections.map((section) => ({
       ...section,
@@ -65,6 +80,8 @@ function normalizeSong(song: Song): Song {
       })),
     })),
   }
+  delete next.vibe
+  return next
 }
 
 /** Fills in anything an older save (or a hand-edited backup) is missing. */

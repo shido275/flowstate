@@ -9,7 +9,7 @@ const song = (id: string, updatedAt: number, extra: Partial<Song> = {}): Song =>
   sections: [],
   takes: [],
   folder: 'Drafts',
-  vibe: 'trap',
+  genre: 'trap',
   bpm: 90,
   beatStyle: 'trap',
   topic: '',

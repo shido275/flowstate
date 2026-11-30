@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 export function IconButton({
@@ -132,6 +132,75 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  )
+}
+
+export const BPM_MIN = 40
+export const BPM_MAX = 220
+
+/**
+ * A tempo field you can actually type into. A number input that clamps on every
+ * keystroke cannot be typed into: the "1" that starts 140 becomes 40, and the
+ * next digit makes 400, which becomes 220. This keeps a draft string while you
+ * type and commits the clamped number on blur or Enter, so a half-typed tempo is
+ * never mistaken for the real one.
+ */
+export function BpmInput({
+  value,
+  onChange,
+  className = '',
+  ariaLabel = 'Tempo in BPM',
+}: {
+  value: number
+  onChange: (bpm: number) => void
+  className?: string
+  ariaLabel?: string
+}) {
+  const [draft, setDraft] = useState(String(value))
+  const editing = useRef(false)
+
+  // Tap tempo and a synced device both move the value under us; follow it unless
+  // the field is being edited.
+  useEffect(() => {
+    if (!editing.current) setDraft(String(value))
+  }, [value])
+
+  const clamp = (n: number) => Math.min(BPM_MAX, Math.max(BPM_MIN, Math.round(n)))
+
+  const commit = () => {
+    editing.current = false
+    const parsed = Number(draft)
+    const next = draft.trim() && Number.isFinite(parsed) && parsed > 0 ? clamp(parsed) : value
+    setDraft(String(next))
+    if (next !== value) onChange(next)
+  }
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      className={className}
+      value={draft}
+      aria-label={ariaLabel}
+      onFocus={() => {
+        editing.current = true
+      }}
+      onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 3))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.currentTarget.blur()
+          return
+        }
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+        e.preventDefault()
+        const typed = Number(draft)
+        const from = Number.isFinite(typed) && typed > 0 ? typed : value
+        const next = clamp(from + (e.key === 'ArrowUp' ? 1 : -1))
+        setDraft(String(next))
+        onChange(next)
+      }}
+    />
   )
 }
 

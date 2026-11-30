@@ -98,6 +98,26 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`: the same installer is b
 
 Exports, the PNG share image and Print/PDF go through the main process: files open a Save dialog and printing opens the native print dialog. The booth recorder needs Windows **Settings → Privacy → Microphone → Let desktop apps access your microphone**.
 
+## macOS app
+
+The same `electron/` shell builds a universal DMG that runs natively on Intel and Apple Silicon.
+
+```bash
+npm install
+npm run desktop      # run it from source
+npm run desktop:mac  # build release/Flowstate-<version>-universal.dmg (on macOS)
+```
+
+There is no Apple Developer ID in this project, so the app is **ad-hoc signed and not notarised**: Gatekeeper blocks the first launch. Try opening it once, then allow it under **System Settings → Privacy & Security → Open Anyway** (macOS 15 and later no longer offer the old right-click → Open shortcut). Alternatively, clear the quarantine flag:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Flowstate.app
+```
+
+The booth recorder asks for microphone access on first use; `NSMicrophoneUsageDescription` in `electron-builder.yml` is the string macOS shows in that prompt. Shipping a Gatekeeper-clean build means your own Apple Developer account: replace `identity: '-'` with your certificate, provide it to CI through `CSC_LINK`/`CSC_KEY_PASSWORD`, and enable notarisation (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`).
+
+Pushing a `v*` tag also builds the DMG on `macos-latest` and appends its hash to `SHA256SUMS.txt`.
+
 ## Deploy the demo
 
 `vite.config.ts` builds with `base: './'`, so the same `dist/` works at a domain root or under a GitHub Pages project path.

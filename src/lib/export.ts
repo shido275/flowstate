@@ -58,7 +58,7 @@ export function downloadSongTxt(song: Song) {
 
 export function songToMarkdown(song: Song): string {
   const out: string[] = [`# ${song.title}`, '']
-  out.push(`*${song.vibe} · ${song.bpm} BPM · ${song.folder}*`, '')
+  out.push(`*${song.genre} · ${song.bpm} BPM · ${song.folder}*`, '')
   if (song.topic) out.push(`> ${song.topic}`, '')
   for (const section of song.sections) {
     const lines = section.lines.map((l) => l.text.trim()).filter(Boolean)
@@ -282,7 +282,7 @@ export async function renderSongPng(song: Song, dark = false, square = false): P
   lettered.letterSpacing = '2px'
   ctx.fillStyle = palette.muted
   ctx.font = '500 16px Inter, system-ui, sans-serif'
-  const meta = [song.vibe, `${song.bpm} BPM`, song.folder].filter(Boolean).join(' · ').toUpperCase()
+  const meta = [song.genre, `${song.bpm} BPM`, song.folder].filter(Boolean).join(' · ').toUpperCase()
   ctx.fillText(meta, pad, titleY + 2)
   lettered.letterSpacing = '0px'
 
@@ -397,7 +397,7 @@ export function printSongHtml(song: Song): string {
     p{font-size:17px;margin-top:8px} footer{margin-top:48px;color:#999;font-family:system-ui;font-size:11px}
   </style></head><body>
   <h1>${escapeHtml(song.title)}</h1>
-  <div class="meta">${escapeHtml(song.vibe)} · ${song.bpm} BPM · ${escapeHtml(song.folder)}</div>
+  <div class="meta">${escapeHtml(song.genre)} · ${song.bpm} BPM · ${escapeHtml(song.folder)}</div>
   ${body}
   <footer>written in Flowstate</footer>
   </body></html>`

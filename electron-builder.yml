@@ -27,6 +27,28 @@ win:
   # No certificate is configured, so the installer is unsigned and Windows will
   # show "Unknown publisher" until win.sign (or Azure Trusted Signing) is set.
 
+# One fat build for both Mac architectures: a single download, and a single hash
+# for the release checksums.
+mac:
+  target:
+    - target: dmg
+      arch:
+        - universal
+  category: public.app-category.music
+  artifactName: Flowstate-${version}-${arch}.${ext}
+  # 512px is the largest icon in the tree; electron-builder converts it to .icns.
+  icon: public/icons/icon-512.png
+  # No Apple Developer ID ships with this project, so the bundle is ad-hoc signed.
+  # Apple Silicon refuses to launch a wholly unsigned app, while an ad-hoc one
+  # only needs the quarantine flag cleared on first launch (see README). Hardened
+  # runtime is off because ad-hoc signing plus hardened runtime blocks launch.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  # macOS reads this string when the booth recorder asks for the microphone.
+  extendInfo:
+    NSMicrophoneUsageDescription: Flowstate records vocal takes from your microphone. Audio stays on this device.
+
 nsis:
   oneClick: false
   perMachine: false
@@ -36,3 +58,6 @@ nsis:
   shortcutName: Flowstate
   uninstallDisplayName: Flowstate
   deleteAppDataOnUninstall: false
+
+dmg:
+  title: Flowstate ${version}

@@ -1,4 +1,4 @@
-import type { Section, Song, Vibe } from '../types'
+import type { Section, Song, Genre } from '../types'
 import {
   analyzeWord,
   endRhyme,
@@ -20,8 +20,8 @@ import {
   SONG_IDEA_MOVES,
   STOPWORDS,
   SWAPS,
-  VIBES,
-  VIBE_SWAPS,
+  GENRES,
+  GENRE_SWAPS,
 } from './wordbank'
 
 export interface SchemeRow {
@@ -365,11 +365,11 @@ export type CowriteKind = 'complete' | 'punch' | 'switch' | 'rewrite' | 'god'
 
 export function coWrite(
   kind: CowriteKind,
-  vibe: Vibe,
+  genre: Genre,
   previousLines: string[],
   currentLine = '',
 ): string[] {
-  const kit = VIBES[vibe] ?? VIBES.trap
+  const kit = GENRES[genre] ?? GENRES.trap
   const target = [...previousLines].reverse().find((l) => l.trim()) ?? ''
   const targetWord = target ? endWord(target) : ''
   const rhymeWords = targetWord
@@ -380,7 +380,7 @@ export function coWrite(
   const usableRhymes = unique(rhymeWords).slice(0, 24)
 
   if (kind === 'rewrite') {
-    return rewriteLine(currentLine, vibe)
+    return rewriteLine(currentLine, genre)
   }
   if (kind === 'switch') {
     return shuffle(kit.sparks).slice(0, 3)
@@ -402,10 +402,10 @@ export function coWrite(
   return punches.slice(0, 3).map((p, i) => cap(`${p} ${picked[i % picked.length]}`))
 }
 
-export function rewriteLine(line: string, vibe: Vibe): string[] {
+export function rewriteLine(line: string, genre: Genre): string[] {
   const clean = line.trim()
   if (!clean) return []
-  const vibeWords = VIBE_SWAPS[vibe] ?? []
+  const genreWords = GENRE_SWAPS[genre] ?? []
   const variants: string[] = []
 
   // 1. Strip filler and tighten spacing.
@@ -416,13 +416,13 @@ export function rewriteLine(line: string, vibe: Vibe): string[] {
   stripped = stripped.replace(/\s{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim()
   if (stripped !== clean) variants.push(cap(stripped))
 
-  // 2. Same-syllable synonym / vibe swap on one content word.
+  // 2. Same-syllable synonym / genre swap on one content word.
   const tokens = tokenizeLine(clean).filter((t) => t.word)
   const targets = tokens
     .map((t) => t.word.toLowerCase())
     .filter((w) => w.length > 2 && !STOPWORDS.has(w))
   for (const word of shuffle(targets)) {
-    const options = [...(SWAPS[word] ?? []), ...vibeWords].filter(
+    const options = [...(SWAPS[word] ?? []), ...genreWords].filter(
       (o) => !o.includes(' ') && o.toLowerCase() !== word,
     )
     const sameSyllables = options.filter((o) => {

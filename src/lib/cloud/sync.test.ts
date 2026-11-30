@@ -17,7 +17,7 @@ const song = (id: string, updatedAt: number, extra: Partial<Song> = {}): Song =>
   sections: [],
   takes: [],
   folder: 'Drafts',
-  vibe: 'trap',
+  genre: 'trap',
   bpm: 90,
   beatStyle: 'trap',
   topic: '',
@@ -113,6 +113,14 @@ describe('mergeSongs', () => {
   it('ignores rows that are not songs', () => {
     const plan = mergeSongs([], [{ id: 'x', revision: 1, doc: null, updated_at: '' } as unknown as RemoteSong])
     expect(plan.songs).toEqual([])
+  })
+
+  it('folds a row saved before the rename into the genre field', () => {
+    const legacy: Record<string, unknown> = { ...song('a', 900), vibe: 'drill' }
+    delete legacy.genre
+    const plan = mergeSongs([], [row(legacy as unknown as Song)])
+    expect(plan.songs[0].genre).toBe('drill')
+    expect('vibe' in (plan.songs[0] as object)).toBe(false)
   })
 
   it('falls back to createdAt when a song has no updatedAt', () => {

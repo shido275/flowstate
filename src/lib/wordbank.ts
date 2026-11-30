@@ -85,7 +85,7 @@ export const SWAPS: Record<string, string[]> = {
   tiredness: ['exhaustion', 'fatigue', 'burnout', 'weight', 'wear'],
 }
 
-export const VIBE_SWAPS: Record<string, string[]> = {
+export const GENRE_SWAPS: Record<string, string[]> = {
   trap: ['plug', 'lit', 'turnt', 'slidin', 'bussin', 'racks', 'opps', 'whip', 'drip', 'on go'],
   drill: ['mask', 'smoke', 'opp block', 'cold', 'pressure', 'no face', 'splash', 'trap line'],
   lyrical: ['cathedral', 'ember', 'constellation', 'monument', 'silhouette', 'tapestry', 'echo', 'fracture'],
@@ -118,7 +118,7 @@ export const MULTI_PHRASES = [
   'talk to the moon', 'write it in stone', 'burn it all down', 'start it again',
 ]
 
-export interface VibeKit {
+export interface GenreKit {
   label: string
   blurb: string
   prefixes: string[]
@@ -126,7 +126,7 @@ export interface VibeKit {
   sparks: string[]
 }
 
-export const VIBES: Record<string, VibeKit> = {
+export const GENRES: Record<string, GenreKit> = {
   trap: {
     label: 'Trap',
     blurb: 'Atlanta pocket, triplet flows, ad-libs',
