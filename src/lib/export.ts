@@ -1,6 +1,6 @@
 import type { AppState, Song } from '../types'
 import { DEFAULT_SETTINGS } from '../types'
-import { normalizeState } from './storage'
+import { getCoverBlob, normalizeState } from './storage'
 import {
   RHYME_PALETTE_DARK,
   RHYME_PALETTE_LIGHT,
@@ -38,7 +38,7 @@ const safeName = (title: string) =>
   (title.trim() || 'untitled-song').replace(/[^\w\d\- ]+/g, '').replace(/\s+/g, '-').toLowerCase()
 
 /** Credits shared by every export: who it is by, the record it is on, the beat. */
-export function songCreditLine(song: Song): string {
+function songCreditLine(song: Song): string {
   return [
     song.artist && `by ${song.artist}`,
     song.album,
@@ -162,11 +162,38 @@ interface PlacedWord {
   width: number
 }
 
+interface LoadedCover {
+  image: HTMLImageElement
+  release: () => void
+}
+
+/** The song's artwork, if this device still has the blob behind its id. */
+async function loadCover(song: Song): Promise<LoadedCover | null> {
+  if (!song.cover) return null
+  const blob = await getCoverBlob(song.cover.id).catch(() => null)
+  if (!blob) return null
+  const url = URL.createObjectURL(blob)
+  const image = new Image()
+  image.src = url
+  try {
+    await image.decode()
+  } catch {
+    URL.revokeObjectURL(url)
+    return null
+  }
+  return { image, release: () => URL.revokeObjectURL(url) }
+}
+
 export async function renderSongPng(song: Song, dark = false, square = false): Promise<Blob> {
   await document.fonts.ready
   const W = 1080
   const H = square ? 1080 : 1350
   const pad = 92
+  const cover = await loadCover(song)
+  // The artwork sits beside the title: a square card has room to tuck it in,
+  // the tall card pushes the rule and lyrics down by its extra height.
+  const coverSize = square ? 150 : 208
+  const coverY = square ? 156 : 168
   const palette = dark ? PAPER.dark : PAPER.light
   const rhymeColors = dark ? RHYME_PALETTE_DARK : RHYME_PALETTE_LIGHT
   const families = collectFamilies(
@@ -231,10 +258,13 @@ export async function renderSongPng(song: Song, dark = false, square = false): P
     }
   }
 
+  // How much lower the title block starts when a cover is beside it.
+  const headerExtra = cover ? Math.max(0, coverY + coverSize + 6 - 326) : 0
+
   let fontSize = 36
   let titleSize = 68
   let result = layout(fontSize, titleSize)
-  while (result.total > H - 380 && fontSize > 19) {
+  while (result.total > H - 380 - headerExtra && fontSize > 19) {
     fontSize -= 1.5
     titleSize = Math.max(44, titleSize - 1.2)
     result = layout(fontSize, titleSize)
@@ -276,16 +306,46 @@ export async function renderSongPng(song: Song, dark = false, square = false): P
   ctx.textAlign = 'left'
   lettered.letterSpacing = '0px'
 
+  if (cover) {
+    const coverX = W - pad - coverSize
+    const square4 = (x: number, y: number, size: number, radius: number) => {
+      ctx.beginPath()
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, size, size, radius)
+      else ctx.rect(x, y, size, size)
+    }
+    ctx.save()
+    square4(coverX, coverY, coverSize, 30)
+    ctx.clip()
+    const scale = Math.max(coverSize / cover.image.width, coverSize / cover.image.height)
+    const drawW = cover.image.width * scale
+    const drawH = cover.image.height * scale
+    ctx.drawImage(
+      cover.image,
+      coverX + (coverSize - drawW) / 2,
+      coverY + (coverSize - drawH) / 2,
+      drawW,
+      drawH,
+    )
+    ctx.restore()
+    // Drawn art is in the canvas now, so the blob URL can go.
+    cover.release()
+    ctx.strokeStyle = palette.line
+    ctx.lineWidth = 1
+    square4(coverX + 0.5, coverY + 0.5, coverSize - 1, 30)
+    ctx.stroke()
+  }
+
   // Title
   ctx.fillStyle = palette.ink
   ctx.font = `600 ${titleSize}px Lora, Georgia, serif`
   const title = song.title.trim() || 'Untitled song'
   const titleWords = title.split(/\s+/)
   const titleLines: string[] = []
+  const titleWidth = W - pad * 2 - (cover ? coverSize + 44 : 0)
   let current = ''
   for (const w of titleWords) {
     const next = current ? `${current} ${w}` : w
-    if (ctx.measureText(next).width > W - pad * 2 && current) {
+    if (ctx.measureText(next).width > titleWidth && current) {
       titleLines.push(current)
       current = w
     } else current = next
@@ -296,6 +356,8 @@ export async function renderSongPng(song: Song, dark = false, square = false): P
     ctx.fillText(line, pad, titleY)
     titleY += titleSize * 1.12
   }
+  // Keep the rule and lyrics clear of the artwork's lower edge.
+  if (cover) titleY = Math.max(titleY, coverY + coverSize + 6)
 
   lettered.letterSpacing = '2px'
   ctx.fillStyle = palette.muted
