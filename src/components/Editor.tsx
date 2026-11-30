@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft, BookOpen, Check, CloudOff, Flame, History as HistoryIcon, LayoutGrid, Maximize2,
-  Minimize2, MonitorPlay, MoreHorizontal, Palette, Pause, Play, Plus, Redo2, Share2,
+  ArrowLeft, BookOpen, Check, CloudOff, Flame, History as HistoryIcon, ImagePlus, LayoutGrid,
+  Maximize2, Minimize2, MonitorPlay, MoreHorizontal, Palette, Pause, Play, Plus, Redo2, Share2,
   Settings as SettingsIcon, Undo2,
 } from 'lucide-react'
 import type { Line, Section, SectionKind, Settings, Snippet, Song } from '../types'
@@ -22,6 +22,8 @@ import SettingsSheet from './SettingsSheet'
 import HistorySheet from './HistorySheet'
 import SongTakeSheet from './SongTakeSheet'
 import ShareSheet from './ShareSheet'
+import SongDetails from './SongDetails'
+import { useCoverUrl } from './SongArt'
 import Teleprompter from './Teleprompter'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { BpmInput, IconButton } from './ui'
@@ -73,6 +75,7 @@ export default function Editor({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [songTakesOpen, setSongTakesOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [sectionMenu, setSectionMenu] = useState<string | null>(null)
@@ -82,6 +85,7 @@ export default function Editor({
   const engineRef = useRef<BeatEngine | null>(null)
   const taps = useRef<number[]>([])
   const focusedOnce = useRef(false)
+  const coverUrl = useCoverUrl(song.cover)
 
   const allLines = useMemo(
     () => song.sections.flatMap((s) => s.lines.map((l) => l.text)),
@@ -469,25 +473,54 @@ export default function Editor({
 
       <main className="editor-paper">
         <div className="song-head">
-          <input
-            className="song-title-input"
-            value={song.title}
-            onChange={(e) => onUpdateSong({ ...song, title: e.target.value })}
-            aria-label="Song title"
-            spellCheck={false}
-          />
-          <div className="song-meta-line">
-            <button className="meta-chip" onClick={() => openTools('cowrite')}>{song.genre}</button>
-            <span>·</span>
-            <span>{song.bpm} BPM</span>
-            <span>·</span>
-            <button className="meta-chip" onClick={() => setSettingsOpen(true)}>{song.folder}</button>
-            {song.topic && (
-              <>
-                <span>·</span>
-                <span className="topic-line">{song.topic}</span>
-              </>
-            )}
+          <button
+            className={`song-cover ${coverUrl ? 'has-art' : ''}`}
+            onClick={() => setDetailsOpen(true)}
+            aria-label={coverUrl ? 'Change cover art and credits' : 'Add cover art and credits'}
+            title="Cover art and credits"
+          >
+            {coverUrl
+              ? <img src={coverUrl} alt="" />
+              : <><ImagePlus size={18} strokeWidth={1.6} /><span>Art</span></>}
+          </button>
+          <div className="song-head-text">
+            <input
+              className="song-title-input"
+              value={song.title}
+              onChange={(e) => onUpdateSong({ ...song, title: e.target.value })}
+              aria-label="Song title"
+              spellCheck={false}
+            />
+            <div className="song-meta-line">
+              <button className="meta-chip" onClick={() => openTools('cowrite')}>{song.genre}</button>
+              <span>·</span>
+              <span>{song.bpm} BPM</span>
+              <span>·</span>
+              <button className="meta-chip" onClick={() => setSettingsOpen(true)}>{song.folder}</button>
+              {(song.artist || song.album || song.year) && (
+                <>
+                  <span>·</span>
+                  <span className="credit-line">
+                    {[song.artist, song.album, song.year].filter(Boolean).join(' · ')}
+                  </span>
+                </>
+              )}
+              {song.producer && (
+                <>
+                  <span>·</span>
+                  <span className="credit-line">prod. {song.producer}</span>
+                </>
+              )}
+              {song.topic && (
+                <>
+                  <span>·</span>
+                  <span className="topic-line">{song.topic}</span>
+                </>
+              )}
+              <button className="meta-chip credit-chip" onClick={() => setDetailsOpen(true)}>
+                {coverUrl || song.artist || song.album || song.year || song.producer ? 'Credits' : '+ Art & credits'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -699,6 +732,14 @@ export default function Editor({
         onClose={() => setHistoryOpen(false)}
         onRestore={onRestoreVersion}
         onSaveNow={onSaveVersion}
+        onNotify={onNotify}
+      />
+
+      <SongDetails
+        open={detailsOpen}
+        song={song}
+        onClose={() => setDetailsOpen(false)}
+        onUpdateSong={onUpdateSong}
         onNotify={onNotify}
       />
 

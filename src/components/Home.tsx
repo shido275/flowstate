@@ -8,6 +8,7 @@ import { GENRE_OPTIONS, lineCount, todayKey } from '../types'
 import { formatRelative, greeting } from '../lib/storage'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { BpmInput, IconButton, Segmented, Sheet, WaveMark } from './ui'
+import { SongArt } from './SongArt'
 import SettingsSheet from './SettingsSheet'
 import CloudSheet from './CloudSheet'
 
@@ -298,8 +299,8 @@ export default function Home(props: Props) {
                 }}
               >
                 <div className="card-top">
-                  <div className="song-note" aria-hidden>
-                    <Music2 size={19} strokeWidth={1.7} />
+                  <div className={`song-note ${song.cover ? 'has-art' : ''}`} aria-hidden>
+                    <SongArt cover={song.cover} fallback={<Music2 size={19} strokeWidth={1.7} />} />
                   </div>
                   <div className="song-titles">
                     <h2>{song.title || 'Untitled song'}</h2>
@@ -320,7 +321,7 @@ export default function Home(props: Props) {
                 <p className="song-snippet">{snippetOf(song) || 'Tap to begin writing…'}</p>
                 <div className="card-foot">
                   <span>{lineCount(song)} bars</span>
-                  <span>{song.genre} · {song.bpm} BPM</span>
+                  <span>{song.artist ? `${song.artist} · ` : ''}{song.genre} · {song.bpm} BPM</span>
                 </div>
                 {isTrash && (
                   <div className="trash-actions" onClick={(e) => e.stopPropagation()}>

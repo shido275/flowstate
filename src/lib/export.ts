@@ -37,8 +37,22 @@ export function downloadBlob(blob: Blob, filename: string) {
 const safeName = (title: string) =>
   (title.trim() || 'untitled-song').replace(/[^\w\d\- ]+/g, '').replace(/\s+/g, '-').toLowerCase()
 
+/** Credits shared by every export: who it is by, the record it is on, the beat. */
+export function songCreditLine(song: Song): string {
+  return [
+    song.artist && `by ${song.artist}`,
+    song.album,
+    song.year,
+    song.producer && `prod. ${song.producer}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 export function songToText(song: Song): string {
   const out: string[] = [song.title, '']
+  const credits = songCreditLine(song)
+  if (credits) out.push(credits)
   if (song.topic) out.push(`Topic: ${song.topic}`)
   out.push(`${song.sections.length} parts · ${song.bpm} BPM · free & open source`, '')
   for (const section of song.sections) {
@@ -58,6 +72,8 @@ export function downloadSongTxt(song: Song) {
 
 export function songToMarkdown(song: Song): string {
   const out: string[] = [`# ${song.title}`, '']
+  const credits = songCreditLine(song)
+  if (credits) out.push(`*${credits}*`, '')
   out.push(`*${song.genre} · ${song.bpm} BPM · ${song.folder}*`, '')
   if (song.topic) out.push(`> ${song.topic}`, '')
   for (const section of song.sections) {
@@ -80,7 +96,9 @@ export function songToLrc(song: Song): string {
     const centis = Math.floor((ms % 1000) / 10)
     return `[${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centis).padStart(2, '0')}]`
   }
-  const out = [`[ti:${song.title}]`, '[ar:Flowstate]', '[offset:0]']
+  const out = [`[ti:${song.title}]`, `[ar:${song.artist || 'Flowstate'}]`]
+  if (song.album) out.push(`[al:${song.album}]`)
+  out.push('[offset:0]')
   let at = 0
   for (const section of song.sections) {
     for (const line of section.lines) {
@@ -282,7 +300,10 @@ export async function renderSongPng(song: Song, dark = false, square = false): P
   lettered.letterSpacing = '2px'
   ctx.fillStyle = palette.muted
   ctx.font = '500 16px Inter, system-ui, sans-serif'
-  const meta = [song.genre, `${song.bpm} BPM`, song.folder].filter(Boolean).join(' · ').toUpperCase()
+  const meta = [song.artist, song.album, song.genre, `${song.bpm} BPM`, song.folder]
+    .filter(Boolean)
+    .join(' · ')
+    .toUpperCase()
   ctx.fillText(meta, pad, titleY + 2)
   lettered.letterSpacing = '0px'
 
@@ -382,6 +403,7 @@ export function printSong(song: Song) {
 
 /** The printable document, shared by the browser window and the desktop shell. */
 export function printSongHtml(song: Song): string {
+  const credits = songCreditLine(song)
   const body = song.sections
     .map((section) => {
       const lines = section.lines.map((l) => l.text).filter((l) => l.trim())
@@ -397,6 +419,7 @@ export function printSongHtml(song: Song): string {
     p{font-size:17px;margin-top:8px} footer{margin-top:48px;color:#999;font-family:system-ui;font-size:11px}
   </style></head><body>
   <h1>${escapeHtml(song.title)}</h1>
+  ${credits ? `<div class="meta">${escapeHtml(credits)}</div>` : ''}
   <div class="meta">${escapeHtml(song.genre)} · ${song.bpm} BPM · ${escapeHtml(song.folder)}</div>
   ${body}
   <footer>written in Flowstate</footer>

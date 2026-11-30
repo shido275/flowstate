@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppState, Line, Section, Settings, Song, Take, Genre } from './types'
+import type { AppState, CoverArt, Line, Section, Settings, Song, Take, Genre } from './types'
 import { blankLine, newSong, streakCount, uid } from './types'
 import {
   STATE_KEY,
+  deleteCoverBlob,
   deleteTakeBlob,
   deviceId,
+  getCoverBlob,
   getTakeBlob,
   loadState,
   parseState,
+  putCoverBlob,
   putTakeBlob,
   recordWritingDay,
   saveState,
@@ -140,6 +143,7 @@ export default function App() {
       section.lines.forEach((line) => line.takes.forEach((take) => void deleteTakeBlob(take.id))),
     )
     song.takes.forEach((take) => void deleteTakeBlob(take.id))
+    if (song.cover) void deleteCoverBlob(song.cover.id)
     deleteVersionsFor([song.id])
   }, [])
 
@@ -439,9 +443,20 @@ export default function App() {
           copied++
         }
       }
+      // Artwork is a local blob too, so a duplicate gets its own copy of it.
+      let cover: CoverArt | undefined
+      if (source.cover) {
+        const blob = await getCoverBlob(source.cover.id).catch(() => null)
+        if (blob) {
+          const coverId = `cover-${uid()}`
+          await putCoverBlob(coverId, blob).catch(() => undefined)
+          cover = { id: coverId, type: source.cover.type }
+        }
+      }
       const copy: Song = {
         ...source,
         id: uid(),
+        cover,
         title: `${source.title} (copy)`,
         createdAt: Date.now(),
         updatedAt: Date.now(),

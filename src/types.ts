@@ -36,6 +36,13 @@ export interface Snippet {
   source?: string
 }
 
+export interface CoverArt {
+  /** Key of the image blob in this browser's local store. */
+  id: string
+  /** MIME type of the stored blob. */
+  type: string
+}
+
 export interface Song {
   id: string
   title: string
@@ -49,6 +56,13 @@ export interface Song {
   topic: string
   keywords: string[]
   notes: string
+  /** Liner notes, kept as free text so old songs stay valid without them. */
+  artist?: string
+  album?: string
+  year?: string
+  producer?: string
+  /** Artwork lives on this device only, as a blob keyed by `id`. */
+  cover?: CoverArt
   createdAt: number
   updatedAt: number
   /** In the trash: still synced, restorable. */

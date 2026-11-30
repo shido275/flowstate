@@ -1,4 +1,4 @@
-import type { AppState, Genre, Song } from '../types'
+import type { AppState, CoverArt, Genre, Song } from '../types'
 import { DEFAULT_SETTINGS, GENRE_OPTIONS, emptyState, todayKey } from '../types'
 
 export const STATE_KEY = 'flowstate.state.v1'
@@ -67,9 +67,21 @@ export function normalizeSong(song: Song): Song {
   // A half-written doc can carry an unusable `genre` (`''`, null) next to a
   // usable `vibe`; only fall back to the default when neither one is a genre.
   const genre: Genre = isGenre(legacy.genre) ? legacy.genre : isGenre(legacy.vibe) ? legacy.vibe : 'trap'
-  const next: Song & { vibe?: unknown } = {
+  const text = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.trim() ? value : undefined
+  const cover = song.cover
+  const next: Song & { vibe?: unknown; cover?: CoverArt } = {
     ...song,
     genre,
+    artist: text(song.artist),
+    album: text(song.album),
+    year: text(song.year),
+    producer: text(song.producer),
+    // A hand-edited backup can carry a half-written cover; only keep a usable one.
+    cover:
+      cover && typeof cover.id === 'string' && cover.id && typeof cover.type === 'string'
+        ? cover
+        : undefined,
     takes: Array.isArray(song.takes) ? song.takes : [],
     sections: song.sections.map((section) => ({
       ...section,
@@ -206,36 +218,40 @@ export function greeting(): string {
 /* ------------------------------ takes storage ----------------------------- */
 
 const DB_NAME = 'flowstate'
-const STORE = 'takes'
+/** v2 added the covers store; the takes store and its audio are untouched. */
+const DB_VERSION = 2
+const TAKES = 'takes'
+const COVERS = 'covers'
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1)
+    const req = indexedDB.open(DB_NAME, DB_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
+      if (!db.objectStoreNames.contains(TAKES)) db.createObjectStore(TAKES)
+      if (!db.objectStoreNames.contains(COVERS)) db.createObjectStore(COVERS)
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
 }
 
-export async function putTakeBlob(id: string, blob: Blob): Promise<void> {
+async function putBlob(store: string, id: string, blob: Blob): Promise<void> {
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).put(blob, id)
+    const tx = db.transaction(store, 'readwrite')
+    tx.objectStore(store).put(blob, id)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
   db.close()
 }
 
-export async function getTakeBlob(id: string): Promise<Blob | null> {
+async function readBlob(store: string, id: string): Promise<Blob | null> {
   const db = await openDb()
   const blob = await new Promise<Blob | null>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readonly')
-    const req = tx.objectStore(STORE).get(id)
+    const tx = db.transaction(store, 'readonly')
+    const req = tx.objectStore(store).get(id)
     req.onsuccess = () => resolve((req.result as Blob) ?? null)
     req.onerror = () => reject(req.error)
   })
@@ -243,13 +259,25 @@ export async function getTakeBlob(id: string): Promise<Blob | null> {
   return blob
 }
 
-export async function deleteTakeBlob(id: string): Promise<void> {
+async function dropBlob(store: string, id: string): Promise<void> {
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).delete(id)
+    const tx = db.transaction(store, 'readwrite')
+    tx.objectStore(store).delete(id)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
   db.close()
 }
+
+export const putTakeBlob = (id: string, blob: Blob): Promise<void> => putBlob(TAKES, id, blob)
+export const getTakeBlob = (id: string): Promise<Blob | null> => readBlob(TAKES, id)
+export const deleteTakeBlob = (id: string): Promise<void> => dropBlob(TAKES, id)
+
+/* ------------------------------ cover storage ----------------------------- */
+
+// Covers are device-local for the same reason as takes: the image is not in the
+// synced song row, only its id, so another device knows it has no art to show.
+export const putCoverBlob = (id: string, blob: Blob): Promise<void> => putBlob(COVERS, id, blob)
+export const getCoverBlob = (id: string): Promise<Blob | null> => readBlob(COVERS, id)
+export const deleteCoverBlob = (id: string): Promise<void> => dropBlob(COVERS, id)
