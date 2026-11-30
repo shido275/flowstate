@@ -1,0 +1,11 @@
+# The workflows pin actions to floating major tags (@v7), so a new major is the
+# only release that can move them, and the only one that can leave a run on a
+# deprecated runtime. This makes that bump arrive as a PR instead of being
+# noticed in a run log. Third-party actions are covered too: the ecosystem
+# matches by action repository, not by owner.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
