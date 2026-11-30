@@ -24,7 +24,7 @@ export default function Teleprompter({ song, settings, onClose }: Props) {
       last = now
       const el = scroller.current
       if (el && playing) {
-        const pxPerSecond = (settings.bpm / 60) * size * 0.72 * speed
+        const pxPerSecond = (song.bpm / 60) * size * 0.72 * speed
         el.scrollTop += pxPerSecond * dt
         if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) setPlaying(false)
       }
@@ -32,7 +32,7 @@ export default function Teleprompter({ song, settings, onClose }: Props) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing, speed, size, settings.bpm])
+  }, [playing, speed, size, song.bpm])
 
   useEffect(() => {
     let lock: { release?: () => Promise<void> } | null = null
@@ -93,7 +93,7 @@ export default function Teleprompter({ song, settings, onClose }: Props) {
 
       <div className="prompter-dock">
         <div className="prompter-bpm">
-          <span>{settings.bpm} BPM</span>
+          <span>{song.bpm} BPM</span>
           <em>{Math.round(speed * 100)}%</em>
         </div>
         <label className="prompter-range">

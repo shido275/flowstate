@@ -111,12 +111,26 @@ export default function Editor({
 
   useEffect(() => {
     engineRef.current?.update({
-      bpm: settings.bpm,
+      bpm: song.bpm,
       style: settings.beatStyle,
       volume: settings.volume,
       click: settings.click,
     })
-  }, [settings.bpm, settings.beatStyle, settings.volume, settings.click])
+  }, [song.bpm, settings.beatStyle, settings.volume, settings.click])
+
+  // The song owns its tempo: the dock, tag chips and exports all read `song.bpm`.
+  // The app-wide default follows it so the next song starts where this one left off.
+  const setTempo = (patch: Partial<Settings>) => {
+    if (patch.bpm !== undefined && patch.bpm !== song.bpm) {
+      onUpdateSong({ ...song, bpm: patch.bpm })
+    }
+    onUpdateSettings(patch)
+  }
+
+  useEffect(() => {
+    if (song.bpm === settings.bpm) return
+    onUpdateSettings({ bpm: song.bpm })
+  }, [song.bpm, settings.bpm, onUpdateSettings])
 
   useEffect(() => {
     return () => {
@@ -329,7 +343,7 @@ export default function Editor({
       engineRef.current.stop()
       setPlaying(false)
     } else {
-      engineRef.current.start(settings.bpm, settings.beatStyle, settings.volume, settings.click)
+      engineRef.current.start(song.bpm, settings.beatStyle, settings.volume, settings.click)
       setPlaying(true)
     }
   }
@@ -338,7 +352,7 @@ export default function Editor({
     const now = performance.now()
     taps.current = [...taps.current.filter((t) => now - t < 3000), now].slice(-6)
     const bpm = tapBpm(taps.current)
-    if (bpm) onUpdateSettings({ bpm })
+    if (bpm) setTempo({ bpm })
   }
 
   const applyWord = (replacement: string) => {
@@ -629,7 +643,7 @@ export default function Editor({
           <span>{playing ? 'Stop' : 'Beat'}</span>
         </button>
         <div className="dock-tempo">
-          <BpmInput value={settings.bpm} onChange={(bpm) => onUpdateSettings({ bpm })} />
+          <BpmInput value={song.bpm} onChange={(bpm) => setTempo({ bpm })} />
           <span>BPM</span>
           <button className="tap-btn" onClick={tapTempo} title="Tap tempo">TAP</button>
         </div>
@@ -710,7 +724,7 @@ export default function Editor({
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         lexicon={lexicon}
-        onUpdate={onUpdateSettings}
+        onUpdate={setTempo}
         onUpdateLexicon={onUpdateLexicon}
         onImportBackup={onImportBackup}
         onExportBackup={onExportBackup}

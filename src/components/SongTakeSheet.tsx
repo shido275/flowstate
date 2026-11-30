@@ -100,7 +100,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     setRecording(true)
     if (withBeat) {
       beatRef.current = new BeatEngine()
-      beatRef.current.start(settings.bpm, settings.beatStyle, settings.volume * 0.6, true)
+      beatRef.current.start(song.bpm, settings.beatStyle, settings.volume * 0.6, true)
     }
   }
 
