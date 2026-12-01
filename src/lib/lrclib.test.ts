@@ -1,0 +1,257 @@
+import { describe, expect, it } from 'vitest'
+import { sha256Hex, sha256Scratch } from './sha256'
+import {
+  LRCLIB_API, publishLyrics, publishProblem, requestChallenge, solveChallenge, type PublishInput,
+} from './lrclib'
+import { buildLrc, lrcStamp, parseLrc, plainFromPoints, spreadByTempo, trackSeconds } from './lrc'
+import { chatEndpoint, assistantMessages, replyText, songSnapshot } from './ai'
+import { BEAT_PROVIDERS, readSongBeat } from './beatSources'
+import { RHYME_SOURCES, rhymeLookupUrl } from './rhymeSites'
+import type { Song } from '../types'
+
+const encoder = new TextEncoder()
+
+describe('sha256', () => {
+  it('matches the published vectors', () => {
+    expect(sha256Hex(encoder.encode(''))).toBe(
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    )
+    expect(sha256Hex(encoder.encode('abc'))).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    )
+    expect(sha256Hex(encoder.encode('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq'))).toBe(
+      '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
+    )
+  })
+
+  it('reuses its buffers across calls', () => {
+    const scratch = sha256Scratch()
+    expect(sha256Hex(encoder.encode('flow'), scratch)).toBe(sha256Hex(encoder.encode('flow')))
+    expect(sha256Hex(encoder.encode('a longer message than the first one'), scratch)).toBe(
+      sha256Hex(encoder.encode('a longer message than the first one')),
+    )
+  })
+})
+
+describe('lrc', () => {
+  it('stamps centiseconds, the shape players read', () => {
+    expect(lrcStamp(0)).toBe('[00:00.00]')
+    expect(lrcStamp(61_239)).toBe('[01:01.23]')
+  })
+
+  it('builds a file with a header and the lines in time order', () => {
+    const lrc = buildLrc({
+      title: 'Flow',
+      artist: 'A',
+      album: 'EP',
+      points: [
+        { at: 8000, text: ' second' },
+        { at: 4000, text: 'first ' },
+        { at: 12_000, text: '   ' },
+      ],
+    })
+    expect(lrc.split('\n')).toEqual([
+      '[ti:Flow]',
+      '[ar:A]',
+      '[al:EP]',
+      '[re:Flowstate]',
+      '[00:04.00]first',
+      '[00:08.00]second',
+    ])
+  })
+
+  it('reads its own output back', () => {
+    const points = [{ at: 4_000, text: 'one' }, { at: 61_500, text: 'two' }]
+    expect(parseLrc(buildLrc({ title: 'x', points }))).toEqual(points)
+  })
+
+  it('reads a hundredth and a thousandth timestamp the same way', () => {
+    expect(parseLrc('[00:01.5]a\n[00:02.250]b')).toEqual([
+      { at: 1500, text: 'a' },
+      { at: 2250, text: 'b' },
+    ])
+  })
+
+  it('drops timestamps from the plain lyrics', () => {
+    expect(plainFromPoints([{ at: 0, text: 'one' }, { at: 10, text: ' ' }, { at: 20, text: 'two' }])).toBe(
+      'one\ntwo',
+    )
+  })
+
+  it('guesses a length from the last stamp and one bar', () => {
+    // 90 BPM: one bar is 2.667s, the last line is at 10s.
+    expect(trackSeconds([{ at: 10_000, text: 'x' }], 90)).toBe(13)
+    expect(trackSeconds([], 90)).toBe(3)
+  })
+
+  it('spreads lines onto the beat', () => {
+    expect(spreadByTempo([{ at: 0, text: 'a' }, { at: 0, text: 'b' }], 120)).toEqual([
+      { at: 0, text: 'a' },
+      { at: 2000, text: 'b' },
+    ])
+  })
+})
+
+describe('assistant', () => {
+  const song = {
+    id: 's1',
+    title: 'Flow',
+    artist: 'A',
+    genre: 'hiphop',
+    bpm: 90,
+    beatStyle: 'trap',
+    topic: '',
+    sections: [
+      { id: 'x', kind: 'verse', title: 'Verse 1', target: 12, lines: [
+        { id: 'l1', text: 'first bar', drafts: [], takes: [] },
+        { id: 'l2', text: '', drafts: [], takes: [] },
+      ] },
+    ],
+  } as unknown as Song
+
+  it('takes a base address or a full chat path', () => {
+    expect(chatEndpoint('https://api.z.ai/api/paas/v4')).toBe(
+      'https://api.z.ai/api/paas/v4/chat/completions',
+    )
+    expect(chatEndpoint('https://api.z.ai/api/paas/v4/')).toBe(
+      'https://api.z.ai/api/paas/v4/chat/completions',
+    )
+    expect(chatEndpoint('https://host/v1/chat/completions')).toBe('https://host/v1/chat/completions')
+    expect(chatEndpoint('  ')).toBe('')
+  })
+
+  it('shows the model the shape of the song and its words', () => {
+    const snapshot = songSnapshot(song)
+    expect(snapshot).toContain('Title: Flow')
+    expect(snapshot).toContain('90 BPM')
+    expect(snapshot).toContain('Verse 1:')
+    expect(snapshot).toContain('first bar')
+  })
+
+  it('asks for lyrics, not an essay', () => {
+    const messages = assistantMessages(song, 'finish the verse')
+    expect(messages[0].role).toBe('system')
+    expect(messages[0].content).toContain('no preamble')
+    expect(messages[1].content).toContain('finish the verse')
+  })
+
+  it('reads a reply from a chat completion', () => {
+    expect(replyText({ choices: [{ message: { content: ' a bar ' } }] })).toBe('a bar')
+    expect(replyText({ choices: [{ message: { content: [{ type: 'text', text: 'a' }, { text: 'b' }] } }] })).toBe('ab')
+    expect(replyText({ choices: [] })).toBe('')
+    expect(replyText(null)).toBe('')
+  })
+})
+
+describe('more rhyme sites', () => {
+  it('carries sites outside English, each with a page for the word', () => {
+    const nonEnglish = RHYME_SOURCES.filter((source) =>
+      ['rimas-es', 'rimas-ca', 'rimas-de', 'rimas-fr', 'rimas-it', 'rimas-pt', 'reimbuch', 'cercarime'].includes(source.id),
+    )
+    expect(nonEnglish).toHaveLength(8)
+    for (const source of nonEnglish) {
+      const url = rhymeLookupUrl(source.id, '', 'casa')
+      expect(url).toMatch(/^https:\/\//)
+      expect(url).toContain('/casa')
+    }
+  })
+
+  it('sends a German word to a German lexicon', () => {
+    expect(rhymeLookupUrl('reimbuch', '', 'Haus')).toBe('https://www.reimbuch.net/reim-auf/Haus')
+    expect(rhymeLookupUrl('rimas-it', '', 'amore')).toBe(
+      'https://www.rimas.es/rimas-con/amore?hl=it',
+    )
+  })
+})
+
+describe('beats', () => {
+  it('has a provider for every marketplace and a file', () => {
+    expect(BEAT_PROVIDERS).toHaveLength(6)
+    expect(readSongBeat({ provider: 'traktrain', url: 'https://traktrain.com/x' })).toBeTruthy()
+  })
+})
+
+const publishInput: PublishInput = {
+  trackName: 'Flow',
+  artistName: 'A',
+  albumName: 'EP',
+  duration: 180,
+  plainLyrics: 'one\ntwo',
+  syncedLyrics: '[00:00.00]one\n[00:04.00]two',
+}
+
+describe('lrclib', () => {
+  it('checks the fields LRCLIB insists on', () => {
+    expect(publishProblem(publishInput)).toBeNull()
+    expect(publishProblem({ ...publishInput, trackName: ' ' })).toBe('The track needs a title.')
+    expect(publishProblem({ ...publishInput, albumName: '' })).toContain('album')
+    expect(publishProblem({ ...publishInput, duration: 0 })).toContain('between 1 and 3600')
+    expect(publishProblem({ ...publishInput, syncedLyrics: '' })).toContain('timed lines')
+  })
+
+  it('solves a challenge and returns a nonce under the target', async () => {
+    const prefix = 'VXMwW2qPfW2gkCNSl1i708NJkDghtAyU'
+    const target = 'f'.repeat(64)
+    const nonce = await solveChallenge(prefix, target, { batch: 64 })
+    expect(nonce).toMatch(/^[0-9a-f]{16}$/)
+    expect(sha256Hex(encoder.encode(`${prefix}:${nonce}`)) < target).toBe(true)
+  })
+
+  it('refuses a target it cannot compare', async () => {
+    await expect(solveChallenge('p', 'zz')).rejects.toThrow('cannot read')
+  })
+
+  it('sends the token and the lyrics to /publish', async () => {
+    const calls: { url: string; init: RequestInit }[] = []
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init })
+      if (url.endsWith('/request-challenge')) {
+        return new Response(JSON.stringify({ prefix: 'abc', target: 'f'.repeat(64) }), { status: 200 })
+      }
+      return new Response('{}', { status: 201 })
+    }) as unknown as typeof fetch
+
+    await publishLyrics(publishInput, { fetchImpl, batch: 64 })
+    expect(calls).toHaveLength(2)
+    expect(calls[0].url).toBe(`${LRCLIB_API}/request-challenge`)
+    expect(calls[1].url).toBe(`${LRCLIB_API}/publish`)
+    const headers = calls[1].init.headers as Record<string, string>
+    expect(headers['X-Publish-Token']).toMatch(/^abc:[0-9a-f]{16}$/)
+    expect(JSON.parse(String(calls[1].init.body))).toEqual({
+      trackName: 'Flow',
+      artistName: 'A',
+      albumName: 'EP',
+      duration: 180,
+      plainLyrics: 'one\ntwo',
+      syncedLyrics: '[00:00.00]one\n[00:04.00]two',
+    })
+  })
+
+  it('turns a refusal into the reason LRCLIB gave', async () => {
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith('/request-challenge')) {
+        return new Response(JSON.stringify({ prefix: 'abc', target: 'f'.repeat(64) }), { status: 200 })
+      }
+      return new Response(
+        JSON.stringify({ message: 'The provided publish token is incorrect', name: 'IncorrectPublishTokenError' }),
+        { status: 400 },
+      )
+    }) as unknown as typeof fetch
+    await expect(publishLyrics(publishInput, { fetchImpl, batch: 64 })).rejects.toThrow(
+      'The provided publish token is incorrect',
+    )
+  })
+
+  it('stops when the token search is cancelled', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      solveChallenge('abc', '0'.repeat(64), { signal: controller.signal, batch: 8 }),
+    ).rejects.toThrow('Stopped')
+  })
+
+  it('reports a challenge it cannot fetch', async () => {
+    const fetchImpl = (async () => new Response('nope', { status: 503 })) as unknown as typeof fetch
+    await expect(requestChallenge(fetchImpl)).rejects.toThrow('503')
+  })
+})

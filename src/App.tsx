@@ -3,13 +3,16 @@ import type { AppState, CoverArt, Line, Section, Settings, Song, Take, Genre } f
 import { DEFAULT_FOLDER, blankLine, newSong, streakCount, uid } from './types'
 import {
   STATE_KEY,
+  deleteBeatBlob,
   deleteCoverBlob,
   deleteTakeBlob,
   deviceId,
+  getBeatBlob,
   getCoverBlob,
   getTakeBlob,
   loadState,
   parseState,
+  putBeatBlob,
   putCoverBlob,
   putTakeBlob,
   recordWritingDay,
@@ -144,6 +147,7 @@ export default function App() {
     )
     song.takes.forEach((take) => void deleteTakeBlob(take.id))
     if (song.cover) void deleteCoverBlob(song.cover.id)
+    if (song.beat?.file) void deleteBeatBlob(song.beat.file.id)
     deleteVersionsFor([song.id])
   }, [])
 
@@ -508,6 +512,16 @@ export default function App() {
           copied++
         }
       }
+      // A beat kept as a file is a local blob too, so the copy gets its own.
+      let beat = source.beat
+      if (source.beat?.file) {
+        const blob = await getBeatBlob(source.beat.file.id).catch(() => null)
+        if (blob) {
+          const beatId = `beat-${uid()}`
+          await putBeatBlob(beatId, blob).catch(() => undefined)
+          beat = { provider: 'file', file: { ...source.beat.file, id: beatId } }
+        }
+      }
       // Artwork is a local blob too, so a duplicate gets its own copy of it.
       let cover: CoverArt | undefined
       if (source.cover) {
@@ -522,6 +536,7 @@ export default function App() {
         ...source,
         id: uid(),
         cover,
+        beat,
         title: `${source.title} (copy)`,
         createdAt: Date.now(),
         updatedAt: Date.now(),

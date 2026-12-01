@@ -293,6 +293,78 @@ export default function SettingsSheet({
         </section>
 
         <section className="settings-group">
+          <h3>Assistant</h3>
+          <div className="setting-row">
+            <div>
+              <span>AI assistant</span>
+              <p>
+                A second co-writer that asks a model for bars. It is yours to switch on: bring your
+                own OpenAI-compatible endpoint and key. Off means Flowstate never makes a request.
+              </p>
+            </div>
+            <Switch
+              checked={settings.aiEnabled}
+              onChange={(v) => onUpdate({ aiEnabled: v })}
+              label="AI assistant"
+            />
+          </div>
+          {settings.aiEnabled && (
+            <>
+              <div className="setting-row column">
+                <div>
+                  <span>Endpoint</span>
+                  <p>The base address of an OpenAI-compatible API.</p>
+                </div>
+                <input
+                  className="text-input"
+                  value={settings.aiEndpoint}
+                  onChange={(e) => onUpdate({ aiEndpoint: e.target.value })}
+                  placeholder="https://api.z.ai/api/paas/v4"
+                  aria-label="Assistant endpoint"
+                  spellCheck={false}
+                />
+              </div>
+              <div className="setting-row column">
+                <div>
+                  <span>Model</span>
+                  <p>The model name that endpoint expects.</p>
+                </div>
+                <input
+                  className="text-input"
+                  value={settings.aiModel}
+                  onChange={(e) => onUpdate({ aiModel: e.target.value })}
+                  placeholder="glm-4-flash"
+                  aria-label="Assistant model"
+                  spellCheck={false}
+                />
+              </div>
+              <div className="setting-row column">
+                <div>
+                  <span>API key</span>
+                  <p>
+                    Kept in this browser only, like a take. Requests go straight from here to the
+                    endpoint, so the service has to accept browser requests.
+                  </p>
+                </div>
+                <input
+                  className="text-input"
+                  type="password"
+                  value={settings.aiApiKey}
+                  onChange={(e) => onUpdate({ aiApiKey: e.target.value })}
+                  placeholder="sk-…"
+                  aria-label="Assistant API key"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              <p className="tool-note">
+                The key is left out of backup files, so a shared backup never carries it.
+              </p>
+            </>
+          )}
+        </section>
+
+        <section className="settings-group">
           <h3>Your data</h3>
           <p className="group-copy">
             Songs save to this browser after every keystroke. Takes and version history live in

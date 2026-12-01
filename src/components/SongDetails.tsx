@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ImageOff, ImagePlus, Trash2, Upload, X } from 'lucide-react'
-import type { CoverArt, Song } from '../types'
+import { ImageOff, ImagePlus, Music2, Trash2, Upload, X } from 'lucide-react'
+import type { BeatProvider, CoverArt, Song } from '../types'
 import { uid } from '../types'
-import { deleteCoverBlob, putCoverBlob } from '../lib/storage'
+import { BEAT_PROVIDERS, beatProviderOption, readBeatLink } from '../lib/beatSources'
+import { deleteBeatBlob, deleteCoverBlob, putBeatBlob, putCoverBlob } from '../lib/storage'
 import { coverFromFile } from '../lib/cover'
 import { IconButton, Sheet } from './ui'
 import { useCoverState } from './SongArt'
@@ -38,6 +39,13 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
   const fileRef = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<Record<FieldKey, string>>(() => readFields(song))
   const [busy, setBusy] = useState(false)
+  // The beat is saved the moment it is chosen: it owns a link or a blob, and a
+  // half-entered address is not something to carry along with the credits.
+  const beatFileRef = useRef<HTMLInputElement>(null)
+  const [beatProvider, setBeatProvider] = useState<BeatProvider>(song.beat?.provider ?? 'youtube')
+  const [beatUrl, setBeatUrl] = useState(song.beat?.url ?? '')
+  const [beatError, setBeatError] = useState('')
+  const [beatBusy, setBeatBusy] = useState(false)
 
   // Only reload the fields when the sheet opens, so picking art mid-edit does not
   // wipe half-typed credits.
@@ -74,6 +82,51 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
     } finally {
       setBusy(false)
     }
+  }
+
+  const saveBeatLink = () => {
+    const read = readBeatLink(beatProvider, beatUrl)
+    if ('error' in read) {
+      setBeatError(read.error)
+      return
+    }
+    const previous = song.beat?.file?.id
+    onUpdateSong({ ...song, beat: { provider: beatProvider, url: read.url } })
+    if (previous) void deleteBeatBlob(previous)
+    setBeatError('')
+    setBeatUrl(read.url)
+    onNotify('Beat linked')
+  }
+
+  const pickBeatFile = async (file: File) => {
+    setBeatBusy(true)
+    try {
+      const id = `beat-${uid()}`
+      await putBeatBlob(id, file)
+      const previous = song.beat?.file?.id
+      onUpdateSong({
+        ...song,
+        beat: { provider: 'file', file: { id, name: file.name, type: file.type || 'audio/mpeg' } },
+      })
+      if (previous && previous !== id) void deleteBeatBlob(previous)
+      setBeatProvider('file')
+      setBeatError('')
+      onNotify('Beat file kept on this device')
+    } catch {
+      onNotify('That audio file could not be stored')
+    } finally {
+      setBeatBusy(false)
+    }
+  }
+
+  const removeBeat = () => {
+    const id = song.beat?.file?.id
+    const next: Song = { ...song }
+    delete next.beat
+    onUpdateSong(next)
+    if (id) void deleteBeatBlob(id)
+    setBeatUrl('')
+    onNotify('Beat removed')
   }
 
   const clearCover = () => {
@@ -143,6 +196,79 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
               if (file) void pickCover(file)
             }}
           />
+        </div>
+
+        <div className="details-beat">
+          <div className="row-between">
+            <span className="field-label"><Music2 size={12} /> Beat</span>
+            {song.beat && (
+              <button className="link-btn" onClick={removeBeat}>
+                Remove
+              </button>
+            )}
+          </div>
+          <select
+            className="select"
+            value={beatProvider}
+            onChange={(e) => {
+              setBeatProvider(e.target.value as BeatProvider)
+              setBeatError('')
+            }}
+            aria-label="Where the beat comes from"
+          >
+            {BEAT_PROVIDERS.map((provider) => (
+              <option key={provider.id} value={provider.id}>{provider.label}</option>
+            ))}
+          </select>
+          {beatProvider === 'file' ? (
+            <>
+              <button
+                className="ghost-btn sm"
+                onClick={() => beatFileRef.current?.click()}
+                disabled={beatBusy}
+              >
+                <Upload size={13} /> {song.beat?.file ? 'Replace the audio file' : 'Choose an audio file'}
+              </button>
+              <input
+                ref={beatFileRef}
+                type="file"
+                accept="audio/*"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) void pickBeatFile(file)
+                }}
+              />
+              <p className="tool-note">
+                {song.beat?.file
+                  ? `${song.beat.file.name} — played from this browser, so other devices see the song without it.`
+                  : 'An audio file is copied into this browser. It never leaves the device.'}
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="beat-link-row">
+                <input
+                  className="text-input"
+                  value={beatUrl}
+                  onChange={(e) => {
+                    setBeatUrl(e.target.value)
+                    setBeatError('')
+                  }}
+                  placeholder={beatProviderOption(beatProvider).placeholder}
+                  aria-label="Beat address"
+                  spellCheck={false}
+                  onKeyDown={(e) => { if (e.key === 'Enter') saveBeatLink() }}
+                />
+                <button className="ghost-btn sm" onClick={saveBeatLink} disabled={!beatUrl.trim()}>
+                  Link it
+                </button>
+              </div>
+              {beatError && <p className="lexicon-error">{beatError}</p>}
+              <p className="tool-note">{beatProviderOption(beatProvider).note}</p>
+            </>
+          )}
         </div>
 
         <div className="field-row">

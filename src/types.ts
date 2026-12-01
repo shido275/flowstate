@@ -20,9 +20,42 @@ export type Genre =
 export type RhymeMode = 'off' | 'strict' | 'rap' | 'loose'
 /**
  * Where the Rhymes tab looks a word up: the dictionary that ships with the app,
- * or a site with a bigger list (and, for the custom address, another language).
+ * a site with a bigger list (several of them outside English), or an address of
+ * the writer's own.
  */
-export type RhymeSource = 'builtin' | 'rhymezone' | 'rhymebrain' | 'custom'
+export type RhymeSource =
+  | 'builtin'
+  | 'rhymezone'
+  | 'rhymebrain'
+  | 'rimas-es'
+  | 'rimas-de'
+  | 'rimas-fr'
+  | 'rimas-it'
+  | 'rimas-pt'
+  | 'rimas-ca'
+  | 'reimbuch'
+  | 'cercarime'
+  | 'custom'
+
+/**
+ * Where a song's beat lives. A marketplace or streaming page is linked by
+ * address; an audio file is copied into this browser so it plays offline.
+ */
+export type BeatProvider = 'youtube' | 'beatstars' | 'airbit' | 'soundcloud' | 'traktrain' | 'file'
+
+export interface BeatFile {
+  /** Key of the audio blob in this browser's local store. */
+  id: string
+  name: string
+  type: string
+}
+
+export interface SongBeat {
+  provider: BeatProvider
+  /** The beat's page. Absent when the beat is a file kept on this device. */
+  url?: string
+  file?: BeatFile
+}
 export type BeatStyle = 'trap' | 'drill' | 'boom' | 'lofi'
 export type Theme = 'light' | 'dark' | 'system'
 
@@ -88,6 +121,8 @@ export interface Song {
   producer?: string
   /** Artwork is keyed by `id`: cached on this device, copied to the account when sync is on. */
   cover?: CoverArt
+  /** The beat this song was written to: a link, or a file on this device. */
+  beat?: SongBeat
   createdAt: number
   updatedAt: number
   /** In the trash: still synced, restorable. */
@@ -113,6 +148,13 @@ export interface Settings {
   click: boolean
   volume: number
   teleprompterSize: number
+  /** The assistant is off until the writer turns it on and gives it a key. */
+  aiEnabled: boolean
+  /** OpenAI-compatible base address, e.g. https://api.z.ai/api/paas/v4. */
+  aiEndpoint: string
+  aiModel: string
+  /** Kept in this browser only; requests go straight from here to the endpoint. */
+  aiApiKey: string
 }
 
 export interface StreakState {
@@ -194,6 +236,10 @@ export const DEFAULT_SETTINGS: Settings = {
   click: true,
   volume: 0.7,
   teleprompterSize: 34,
+  aiEnabled: false,
+  aiEndpoint: '',
+  aiModel: '',
+  aiApiKey: '',
 }
 
 export const uid = (): string =>

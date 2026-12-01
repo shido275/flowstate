@@ -7,6 +7,7 @@ import {
   emptyState,
   todayKey,
 } from '../types'
+import { readSongBeat } from './beatSources'
 
 export const STATE_KEY = 'flowstate.state.v1'
 const DEVICE_KEY = 'flowstate.device.v1'
@@ -111,6 +112,9 @@ export function normalizeSong(song: Song): Song {
       cover && typeof cover.id === 'string' && cover.id
         ? { id: cover.id, type: typeof cover.type === 'string' && cover.type ? cover.type : DEFAULT_COVER_TYPE }
         : undefined,
+    // A link with no provider, or a file with no blob id, would show a beat that
+    // can never open; those are dropped rather than carried forward.
+    beat: readSongBeat(song.beat),
     takes: Array.isArray(song.takes) ? song.takes : [],
     sections: song.sections.map((section) => ({
       ...section,
@@ -253,10 +257,11 @@ export function greeting(): string {
 /* ------------------------------ takes storage ----------------------------- */
 
 const DB_NAME = 'flowstate'
-/** v2 added the covers store; the takes store and its audio are untouched. */
-const DB_VERSION = 2
+/** v2 added the covers store; v3 the beats store. Takes and audio are untouched. */
+const DB_VERSION = 3
 const TAKES = 'takes'
 const COVERS = 'covers'
+const BEATS = 'beats'
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -265,6 +270,7 @@ function openDb(): Promise<IDBDatabase> {
       const db = req.result
       if (!db.objectStoreNames.contains(TAKES)) db.createObjectStore(TAKES)
       if (!db.objectStoreNames.contains(COVERS)) db.createObjectStore(COVERS)
+      if (!db.objectStoreNames.contains(BEATS)) db.createObjectStore(BEATS)
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -308,6 +314,14 @@ async function dropBlob(store: string, id: string): Promise<void> {
 export const putTakeBlob = (id: string, blob: Blob): Promise<void> => putBlob(TAKES, id, blob)
 export const getTakeBlob = (id: string): Promise<Blob | null> => readBlob(TAKES, id)
 export const deleteTakeBlob = (id: string): Promise<void> => dropBlob(TAKES, id)
+
+/* ------------------------------- beat storage ----------------------------- */
+
+// A beat the writer chose on this device lives beside the takes: it is audio, it
+// can be several megabytes, and it never travels to the account.
+export const putBeatBlob = (id: string, blob: Blob): Promise<void> => putBlob(BEATS, id, blob)
+export const getBeatBlob = (id: string): Promise<Blob | null> => readBlob(BEATS, id)
+export const deleteBeatBlob = (id: string): Promise<void> => dropBlob(BEATS, id)
 
 /* ------------------------------ cover storage ----------------------------- */
 

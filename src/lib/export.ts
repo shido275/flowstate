@@ -180,8 +180,11 @@ export async function downloadBackup(state: AppState) {
     art.push({ id, type: blob.type || DEFAULT_COVER_TYPE, data: await blobToBase64(blob) })
   }
   const date = new Date().toISOString().slice(0, 10)
+  // A backup is a file people email to themselves and drop in cloud folders, so
+  // the model key stays out of it — it is a key, not part of the library.
+  const portable: AppState = { ...state, settings: { ...state.settings, aiApiKey: '' } }
   downloadBlob(
-    new Blob([backupJson(state, art)], { type: 'application/json' }),
+    new Blob([backupJson(portable, art)], { type: 'application/json' }),
     `flowstate-backup-${date}.json`,
   )
 }

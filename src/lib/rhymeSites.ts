@@ -3,8 +3,8 @@ import type { RhymeSource } from '../types'
 /**
  * The rhyme libraries the writer can point the Rhymes tab at. `builtin` is the
  * dictionary in the bundle (English, offline, instant); the rest are sites that
- * keep a longer list, and `custom` is any address of the writer's own — which is
- * how a non-English rhyme or dictionary site gets in.
+ * keep a longer list, in English and in other languages, and `custom` is any
+ * address of the writer's own.
  */
 export interface RhymeSourceOption {
   id: RhymeSource
@@ -23,16 +23,64 @@ export const RHYME_SOURCES: RhymeSourceOption[] = [
   },
   {
     id: 'rhymezone',
-    label: 'RhymeZone',
+    label: 'RhymeZone — English',
     note: 'RhymeZone’s page for the word, with near rhymes and phrases.',
     url: (word) =>
       `https://www.rhymezone.com/r/rhyme.cgi?Word=${encodeURIComponent(word)}&typeofrhyme=perfect`,
   },
   {
     id: 'rhymebrain',
-    label: 'RhymeBrain',
+    label: 'RhymeBrain — English',
     note: 'RhymeBrain’s page for the word; its own menu switches language.',
     url: (word) => `https://rhymebrain.com/en/What_rhymes_with_${encodeURIComponent(word)}.html`,
+  },
+  {
+    id: 'rimas-es',
+    label: 'rimas.es — Español',
+    note: 'Rimas en español, ordenadas por frecuencia y sílabas.',
+    url: (word) => `https://www.rimas.es/rimas-con/${encodeURIComponent(word)}`,
+  },
+  {
+    id: 'rimas-ca',
+    label: 'rimas.es — Català',
+    note: 'Rimes en català.',
+    url: (word) => `https://www.rimas.es/rimas-con/${encodeURIComponent(word)}?hl=ca`,
+  },
+  {
+    id: 'rimas-de',
+    label: 'rimas.es — Deutsch',
+    note: 'Reime auf Deutsch.',
+    url: (word) => `https://www.rimas.es/rimas-con/${encodeURIComponent(word)}?hl=de`,
+  },
+  {
+    id: 'rimas-fr',
+    label: 'rimas.es — Français',
+    note: 'Rimes en français.',
+    url: (word) => `https://www.rimas.es/rimas-con/${encodeURIComponent(word)}?hl=fr`,
+  },
+  {
+    id: 'rimas-it',
+    label: 'rimas.es — Italiano',
+    note: 'Rime in italiano.',
+    url: (word) => `https://www.rimas.es/rimas-con/${encodeURIComponent(word)}?hl=it`,
+  },
+  {
+    id: 'rimas-pt',
+    label: 'rimas.es — Português',
+    note: 'Rimas em português.',
+    url: (word) => `https://www.rimas.es/rimas-con/${encodeURIComponent(word)}?hl=pt`,
+  },
+  {
+    id: 'reimbuch',
+    label: 'ReimBuch — Deutsch',
+    note: 'Das deutsche Reimlexikon, nach Silben sortiert.',
+    url: (word) => `https://www.reimbuch.net/reim-auf/${encodeURIComponent(word)}`,
+  },
+  {
+    id: 'cercarime',
+    label: 'CercaRime — Italiano',
+    note: 'Il rimario italiano, con rime consonanti e assonanti.',
+    url: (word) => `https://www.cercarime.it/rima/${encodeURIComponent(word)}`,
   },
   {
     id: 'custom',

@@ -24,8 +24,9 @@ npm test         # analyzer and export smoke tests
 - Section types (intro, verse, pre-chorus, hook, bridge, outro), targets and reordering
 - Groups for albums, EPs and singles: every song belongs to one, and a group can be renamed or removed without its songs going anywhere (removing one returns them to Drafts)
 - Per-bar drafts, voice takes recorded to IndexedDB, and a local “spark” co-writer
+- A beat belongs to the song: link it from YouTube, BeatStars, Airbit, SoundCloud or Traktrain, or keep an audio file in the browser, under the song’s art and credits. The editor shows it above the page, and a linked beat opens where it lives
 - Double-click any word for rhymes, same-syllable words, swaps and multi-syllable phrases
-- Rhymes come from the built-in dictionary, or from RhymeZone, RhymeBrain or any address you point it at — that is how a non-English rhyme or dictionary site gets in (Settings → Rhyme lookup)
+- Rhymes come from the built-in dictionary, or from RhymeZone, RhymeBrain, rimas.es (Spanish, Catalan, German, French, Italian and Portuguese), ReimBuch (German), CercaRime (Italian) or any address you point it at — that is how another language gets in (Settings → Rhyme lookup)
 - Ghost rhymes on empty bars, focus mode, keyboard-first editing, paste-a-verse support
 
 **Studio tools**
@@ -37,10 +38,13 @@ npm test         # analyzer and export smoke tests
 - Topic roller, 60-second freestyle pad, and a daily rhyme game
 - Song idea generator, full-song reader, structure reordering
 - Snippet vault: bookmark a bar in one song, pull it into another
+- Synced lyrics: play the beat, stamp each bar, and the timeline becomes an `.lrc` — then publish the timed lines to [LRCLIB](https://lrclib.net) from the same panel
+- Optional AI assistant: off until you turn it on in Settings and give it an OpenAI-compatible endpoint, model and your own key; requests go straight from the browser to that endpoint
 - Export TXT, Markdown, LRC timeline, per-song JSON, 1080×1350 PNG, share sheet, print/PDF, and full JSON backup
 
 **Sound & performance**
 - Offline synthesized trap, drill, boom-bap and lo-fi drum patterns with BPM and tap tempo
+- Each song’s own beat: a marketplace or streaming link, or an audio file cached in this browser
 - Full-song booth recorder with an optional four-beat count-in and beat playback, alongside per-bar takes
 - Booth teleprompter with adjustable size, scroll speed, mirror and screen wake-lock
 
@@ -169,13 +173,13 @@ The site lands at `https://<user>.github.io/<repo>/`.
 
 ## Built with
 
-React, TypeScript and Vite. Rhyme and syllable analysis uses the [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) via `cmu-pronouncing-dictionary`; suggestions are ranked against the [google-10000-english](https://github.com/first20hours/google-10000-english) word list. Type is Lora and Inter (SIL OFL). The co-writer is a deterministic local generator, not a cloud AI model.
+React, TypeScript and Vite. Rhyme and syllable analysis uses the [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) via `cmu-pronouncing-dictionary`; suggestions are ranked against the [google-10000-english](https://github.com/first20hours/google-10000-english) word list. Type is Lora and Inter (SIL OFL). The co-writer is a deterministic local generator. The optional AI assistant is the one thing that calls a model, and only with the endpoint and key you give it.
 
 The dictionary is a multi-megabyte chunk, so it is loaded after the interface paints: syllable counts fall back to a letter heuristic for the first moment, then rhyme colour and exact counts appear. Tests live next to the analyzers (`src/lib/*.test.ts`) and run under Vitest.
 
 ## Not included
 
-Community feeds, battles, full real-time co-writing, a licensed beat library and image search all require a backend or paid services, so they are deliberately absent. Sync is the one networked feature, it is optional, and the writing app is offline and free by design.
+Community feeds, battles, full real-time co-writing, a licensed beat library and image search all require a backend or paid services, so they are deliberately absent. The networked features are all optional and all off until you ask for them: cloud sync after signing in, rhyme sites when you pick one, the assistant when you enable it with your own key, and LRCLIB when you press publish. Writing itself is offline.
 
 ## License
 

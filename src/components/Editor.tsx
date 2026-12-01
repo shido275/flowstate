@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft, BookOpen, Check, CloudOff, Flame, History as HistoryIcon, ImageOff, ImagePlus, LayoutGrid,
-  Maximize2, Minimize2, MonitorPlay, MoreHorizontal, Palette, Pause, Play, Plus, Redo2, Share2,
-  Settings as SettingsIcon, Undo2,
+  ArrowLeft, BookOpen, Bot, Captions, Check, CloudOff, Flame, History as HistoryIcon, ImageOff,
+  ImagePlus, LayoutGrid, Maximize2, Minimize2, MonitorPlay, MoreHorizontal, Palette, Pause, Play,
+  Plus, Redo2, Share2, Settings as SettingsIcon, Undo2,
 } from 'lucide-react'
 import type { Line, Section, SectionKind, Settings, Snippet, Song } from '../types'
 import { SECTION_LABELS, SECTION_OPTIONS, blankLine, blankSection, uid } from '../types'
@@ -23,6 +23,7 @@ import HistorySheet from './HistorySheet'
 import SongTakeSheet from './SongTakeSheet'
 import ShareSheet from './ShareSheet'
 import SongDetails from './SongDetails'
+import BeatBar from './BeatBar'
 import { useCoverState } from './SongArt'
 import Teleprompter from './Teleprompter'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
@@ -462,6 +463,14 @@ export default function Editor({
                   <button disabled={!canRedo} onClick={() => { onRedo(); setMenuOpen(false) }}>Redo</button>
                   <div className="menu-sep" role="separator" />
                   <button onClick={() => { setSongTakesOpen(true); setMenuOpen(false) }}>Record the whole song…</button>
+                  <button onClick={() => { openTools('synced'); setMenuOpen(false) }}>
+                    <Captions size={13} /> Synced lyrics &amp; LRCLIB…
+                  </button>
+                  {settings.aiEnabled && (
+                    <button onClick={() => { openTools('assistant'); setMenuOpen(false) }}>
+                      <Bot size={13} /> AI assistant…
+                    </button>
+                  )}
                   <button onClick={() => { setShareOpen(true); setMenuOpen(false) }}>
                     <Share2 size={13} /> Share this song…
                   </button>
@@ -555,6 +564,8 @@ export default function Editor({
             </div>
           </div>
         </div>
+
+        <BeatBar song={song} onEdit={() => setDetailsOpen(true)} />
 
         <div className="rule-with-dot" aria-hidden><span /><i /><span /></div>
 
@@ -749,6 +760,7 @@ export default function Editor({
         open={toolsOpen}
         initialTab={toolsTab}
         song={song}
+        settings={settings}
         genre={song.genre}
         dark={resolvedTheme === 'dark'}
         snippets={snippets}

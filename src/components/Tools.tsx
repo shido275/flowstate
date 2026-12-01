@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity, ArrowDown, ArrowUp, Bookmark, BookOpen, Copy, Dices, Download, Gauge, Hash, Layers,
-  Lightbulb, List, Plus, RefreshCw, Search, Sparkles, Timer, Trash2, Wand2, X,
+  Activity, ArrowDown, ArrowUp, Bookmark, BookOpen, Bot, Captions, Copy, Dices, Download, Gauge,
+  Hash, Layers, Lightbulb, List, Plus, RefreshCw, Search, Sparkles, Timer, Trash2, Wand2, X,
 } from 'lucide-react'
-import type { Section, SectionKind, Snippet, Song, Genre } from '../types'
+import type { Section, SectionKind, Settings, Snippet, Song, Genre } from '../types'
 import { SECTION_LABELS, SECTION_OPTIONS, GENRE_LABELS, GENRE_OPTIONS, blankLine, blankSection } from '../types'
 import {
   analyzePastedText, coachSong, coWrite, generateIdea, gameCheck, rateSong,
@@ -18,15 +18,18 @@ import {
   printSong, shareSongPng, songToText,
 } from '../lib/export'
 import { IconButton, Segmented, Sheet } from './ui'
+import AssistantTool from './AssistantTool'
+import SyncedLyrics from './SyncedLyrics'
 
 export type ToolTab =
   | 'rhyme' | 'syllables' | 'scheme' | 'flow' | 'coach' | 'rate'
-  | 'cowrite' | 'practice' | 'ideas' | 'song' | 'vault' | 'structure'
+  | 'cowrite' | 'assistant' | 'synced' | 'practice' | 'ideas' | 'song' | 'vault' | 'structure'
 
 interface Props {
   open: boolean
   initialTab: ToolTab
   song: Song
+  settings: Settings
   genre: Genre
   dark: boolean
   snippets: Snippet[]
@@ -46,6 +49,8 @@ const TABS: { id: ToolTab; label: string; icon: React.ReactNode; hint: string }[
   { id: 'coach', label: 'Lyric coach', icon: <Wand2 size={16} />, hint: 'Clichés, filler, uneven bars' },
   { id: 'rate', label: 'Rate my rap', icon: <Gauge size={16} />, hint: 'Five scores out of ten' },
   { id: 'cowrite', label: 'Co-writer', icon: <Sparkles size={16} />, hint: 'Local spark engine' },
+  { id: 'assistant', label: 'AI assistant', icon: <Bot size={16} />, hint: 'Bars from your own model key' },
+  { id: 'synced', label: 'Synced lyrics', icon: <Captions size={16} />, hint: 'Time the bars, publish to LRCLIB' },
   { id: 'practice', label: 'Practice', icon: <Dices size={16} />, hint: 'Topics, freestyle, rhyme game' },
   { id: 'ideas', label: 'Song ideas', icon: <Lightbulb size={16} />, hint: 'Title, mood, images' },
   { id: 'song', label: 'Full song & export', icon: <BookOpen size={16} />, hint: 'Read it top to bottom' },
@@ -63,10 +68,13 @@ function dailyGameWord() {
 }
 
 export default function Tools({
-  open, initialTab, song, genre, dark, snippets, onClose, onUpdateSong, onNotify, onJumpToLine,
-  onAddSnippet, onRemoveSnippet,
+  open, initialTab, song, settings, genre, dark, snippets, onClose, onUpdateSong, onNotify,
+  onJumpToLine, onAddSnippet, onRemoveSnippet,
 }: Props) {
   const [tab, setTab] = useState<ToolTab>(initialTab)
+  // The assistant is a tab only while it is switched on, so the tool list stays
+  // the same for everyone who never turns it on.
+  const tabs = TABS.filter((entry) => entry.id !== 'assistant' || settings.aiEnabled)
 
   useEffect(() => {
     if (open) setTab(initialTab)
@@ -90,7 +98,7 @@ export default function Tools({
             <h2>{song.title}</h2>
           </div>
           <div className="tools-nav-list">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button key={t.id} className={`tools-nav-item ${tab === t.id ? 'is-on' : ''}`} onClick={() => setTab(t.id)}>
                 {t.icon}
                 <span>{t.label}</span>
@@ -102,8 +110,8 @@ export default function Tools({
         <div className="tools-content">
           <div className="tools-topbar">
             <div>
-              <span className="eyebrow">{TABS.find((t) => t.id === tab)?.hint}</span>
-              <h2>{TABS.find((t) => t.id === tab)?.label}</h2>
+              <span className="eyebrow">{tabs.find((t) => t.id === tab)?.hint}</span>
+              <h2>{tabs.find((t) => t.id === tab)?.label}</h2>
             </div>
             <IconButton onClick={onClose} aria-label="Close tools"><X size={18} /></IconButton>
           </div>
@@ -117,6 +125,14 @@ export default function Tools({
             {tab === 'cowrite' && (
               <CowriteTool song={song} genre={genre} onUpdateSong={onUpdateSong} onNotify={onNotify} onCopy={copy} />
             )}
+            {tab === 'assistant' && (
+              <AssistantTool
+                song={song}
+                config={{ endpoint: settings.aiEndpoint, model: settings.aiModel, apiKey: settings.aiApiKey }}
+                onNotify={onNotify}
+              />
+            )}
+            {tab === 'synced' && <SyncedLyrics song={song} onNotify={onNotify} />}
             {tab === 'practice' && <PracticeTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'ideas' && <IdeasTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'song' && (
