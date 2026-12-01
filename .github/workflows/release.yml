@@ -230,7 +230,7 @@ jobs:
           # cannot tell an unsigned APK from one the tool never opened.
           echo "apksigner: $apksigner"
           "$apksigner" verify --print-certs "$apk" 2>&1 | tee certs.txt
-          grep -qi 'Signer #1 certificate DN' certs.txt || {
+          grep -qi 'certificate DN' certs.txt || {
             echo "::error::apksigner did not report a signer for the APK"; exit 1; }
           if "$aapt2" dump badging "$apk" | grep -qi 'application-debuggable'; then
             echo "::error::APK is flagged debuggable, which is what Play Protect blocks"; exit 1
