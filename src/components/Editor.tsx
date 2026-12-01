@@ -5,7 +5,7 @@ import {
   Settings as SettingsIcon, Undo2,
 } from 'lucide-react'
 import type { Line, Section, SectionKind, Settings, Snippet, Song } from '../types'
-import { SECTION_LABELS, SECTION_OPTIONS, blankLine, blankSection } from '../types'
+import { SECTION_LABELS, SECTION_OPTIONS, blankLine, blankSection, uid } from '../types'
 import { collectFamilies, lineSyllables } from '../lib/engine'
 import { useDictionaryEpoch } from '../lib/useDictionary'
 import { rhymeScheme } from '../lib/analysis'
@@ -320,6 +320,26 @@ export default function Editor({
     onNotify('Section added')
   }
 
+  // A copy of the part as it stands, right after it: pull a hook or a chorus
+  // forward instead of retyping it. Only the words carry over — bar takes were
+  // recorded against the original lines, and drafts are alternates for those
+  // bars, so a copy that shared them would leave two parts owning one recording.
+  const duplicateSection = (sectionId: string) => {
+    const index = song.sections.findIndex((s) => s.id === sectionId)
+    if (index < 0) return
+    const source = song.sections[index]
+    const copy: Section = {
+      ...source,
+      id: uid(),
+      lines: source.lines.map((line) => blankLine(line.text)),
+    }
+    const sections = [...song.sections]
+    sections.splice(index + 1, 0, copy)
+    onUpdateSong({ ...song, sections })
+    setSectionMenu(null)
+    onNotify(`Duplicated ${source.title}`)
+  }
+
   const moveSection = (sectionId: string, dir: -1 | 1) => {
     const index = song.sections.findIndex((s) => s.id === sectionId)
     const target = index + dir
@@ -606,6 +626,7 @@ export default function Editor({
                         </label>
                         <button disabled={sectionIndex === 0} onClick={() => { moveSection(section.id, -1); setSectionMenu(null) }}>Move section up</button>
                         <button disabled={sectionIndex === song.sections.length - 1} onClick={() => { moveSection(section.id, 1); setSectionMenu(null) }}>Move section down</button>
+                        <button onClick={() => duplicateSection(section.id)}>Duplicate section</button>
                         <button
                           className="danger"
                           onClick={() => {
