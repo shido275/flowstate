@@ -341,12 +341,13 @@ export default function App() {
   )
 
   const createSong = useCallback(
-    (opts: { title: string; folder: string; genre: Genre; bpm: number }) => {
+    (opts: { title: string; folder: string; genre: Genre; bpm: number; key?: string }) => {
       const song = newSong({
         title: opts.title.trim() || 'Untitled song',
         folder: opts.folder || 'Drafts',
         genre: opts.genre,
         bpm: opts.bpm,
+        key: opts.key?.trim() || undefined,
         beatStyle: stateRef.current.settings.beatStyle,
         sections: [
           {

@@ -1871,6 +1871,8 @@ button.beat-bar.is-empty:hover { color: var(--ink); border-color: var(--accent);
 .sync-clock { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sync-clock > div:first-child { margin-right: auto; }
 .sync-clock strong { display: block; font-family: var(--serif); font-size: 24px; letter-spacing: 0.02em; }
+.sync-source { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.sync-source .field { flex: 1 1 200px; }
 .sync-lines {
   display: flex; flex-direction: column; max-height: 260px; overflow-y: auto;
   border: 1px solid var(--line); border-radius: var(--r-md);

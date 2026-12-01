@@ -615,6 +615,12 @@ export default function Editor({
               <button className="meta-chip" onClick={() => openTools('cowrite')}>{song.genre}</button>
               <span>·</span>
               <span>{song.bpm} BPM</span>
+              {song.key && (
+                <>
+                  <span>·</span>
+                  <button className="meta-chip" onClick={() => setDetailsOpen(true)}>{song.key}</button>
+                </>
+              )}
               <span>·</span>
               <button className="meta-chip" onClick={() => setSettingsOpen(true)}>{song.folder}</button>
               {(song.artist || song.album || song.year) && (

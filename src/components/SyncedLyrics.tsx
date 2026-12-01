@@ -1,14 +1,46 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CloudUpload, Copy, Download, Loader2, Play, Square, Timer } from 'lucide-react'
-import type { Song } from '../types'
+import { CloudUpload, Copy, Download, Loader2, Play, Square, Timer, Upload } from 'lucide-react'
+import type { Song, Take } from '../types'
+import { uid } from '../types'
 import { BeatEngine } from '../lib/audio'
 import { buildLrc, lrcStamp, plainFromPoints, trackSeconds, type SyncPoint } from '../lib/lrc'
 import { publishLyrics } from '../lib/lrclib'
 import { beatSource } from '../lib/beatAudio'
+import { deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
 
 interface Props {
   song: Song
+  onUpdateSong: (song: Song) => void
   onNotify: (msg: string) => void
+}
+
+/**
+ * Elapsed time taken from whatever is actually playing: the beat synth runs on a
+ * clock, an audio file reports its own position, so a stamp lands on the bar the
+ * writer hears rather than on whenever the timer got to run.
+ */
+function clockMs(audio: HTMLAudioElement | null, startedAt: number): number {
+  return audio && !audio.paused ? audio.currentTime * 1000 : performance.now() - startedAt
+}
+
+/** How long an audio file runs, read from its header rather than by decoding it. */
+function audioSeconds(file: File): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const audio = new Audio()
+    audio.preload = 'metadata'
+    audio.onloadedmetadata = () => {
+      const seconds = audio.duration
+      URL.revokeObjectURL(url)
+      if (Number.isFinite(seconds) && seconds > 0) resolve(seconds)
+      else reject(new Error('no duration'))
+    }
+    audio.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('unreadable'))
+    }
+    audio.src = url
+  })
 }
 
 /**
@@ -16,7 +48,7 @@ interface Props {
  * The same stamps make the `.lrc` and the record LRCLIB publishes, so what the
  * writer hears is what the database gets.
  */
-export default function SyncedLyrics({ song, onNotify }: Props) {
+export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
   const lines = useMemo(
     () => song.sections.flatMap((section) => section.lines.map((line) => line.text)),
     [song.sections],
@@ -31,10 +63,19 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
   const [duration, setDuration] = useState(() => trackSeconds(lines.map((text, i) => ({ at: i * barMs, text })), song.bpm))
   const [publishing, setPublishing] = useState<number | null>(null)
   const [error, setError] = useState('')
+  // The whole point of a finished song here is timing against the real record, so
+  // the panel can play one of the song's full takes — or a file dropped in now,
+  // which becomes a take — instead of the beat.
+  const [takeId, setTakeId] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
   const startRef = useRef(0)
   const engineRef = useRef<BeatEngine | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const songFileRef = useRef<HTMLInputElement | null>(null)
+  const takeUrlRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+
+  const take = takeId ? song.takes.find((item) => item.id === takeId) : undefined
 
   const points: SyncPoint[] = lines.map((text, index) => ({ at: times[index] ?? 0, text }))
   const lrc = buildLrc({ title: song.title, artist, album, points })
@@ -51,13 +92,20 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
 
   useEffect(() => {
     if (!running) return
-    const timer = window.setInterval(() => setElapsed(performance.now() - startRef.current), 100)
+    const timer = window.setInterval(() => setElapsed(clockMs(audioRef.current, startRef.current)), 100)
     return () => window.clearInterval(timer)
   }, [running])
+
+  const releaseTakeUrl = () => {
+    if (takeUrlRef.current) URL.revokeObjectURL(takeUrlRef.current)
+    takeUrlRef.current = null
+  }
 
   const stop = () => {
     engineRef.current?.stop()
     audioRef.current?.pause()
+    audioRef.current = null
+    releaseTakeUrl()
     setRunning(false)
   }
 
@@ -68,24 +116,50 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
       engineRef.current = null
       audioRef.current?.pause()
       audioRef.current = null
+      if (takeUrlRef.current) URL.revokeObjectURL(takeUrlRef.current)
       abortRef.current?.abort()
     }
   }, [])
 
   const play = async () => {
-    const file = song.beat?.provider === 'file' ? song.beat.file : undefined
     setElapsed(0)
-    if (file) {
-      const source = await beatSource(file.id, 'sync')
-      if (source) {
-        source.audio.loop = false
-        audioRef.current = source.audio
-        void source.audio.play().catch(() => undefined)
+    audioRef.current?.pause()
+    audioRef.current = null
+    releaseTakeUrl()
+    if (take) {
+      const blob = await getTakeBlob(take.id).catch(() => null)
+      if (!blob) {
+        onNotify(
+          take.device && take.device !== deviceId()
+            ? 'That full song was uploaded on another device, so its audio is not here'
+            : 'That audio is missing from this device',
+        )
+        return
       }
-    }
-    if (!audioRef.current) {
-      if (!engineRef.current) engineRef.current = new BeatEngine()
-      engineRef.current.start(song.bpm, song.beatStyle, 0.7, false)
+      const url = URL.createObjectURL(blob)
+      takeUrlRef.current = url
+      const audio = new Audio(url)
+      audio.loop = false
+      audio.onended = () => {
+        setRunning(false)
+        setElapsed(0)
+      }
+      audioRef.current = audio
+      void audio.play().catch(() => onNotify('Could not play that full song'))
+    } else {
+      const file = song.beat?.provider === 'file' ? song.beat.file : undefined
+      if (file) {
+        const source = await beatSource(file.id, 'sync')
+        if (source) {
+          source.audio.loop = false
+          audioRef.current = source.audio
+          void source.audio.play().catch(() => undefined)
+        }
+      }
+      if (!audioRef.current) {
+        if (!engineRef.current) engineRef.current = new BeatEngine()
+        engineRef.current.start(song.bpm, song.beatStyle, 0.7, false)
+      }
     }
     // The clock and the audio start together enough for a first pass; the stamps
     // are editable afterwards by stamping again.
@@ -94,12 +168,43 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
     if (nextIndex >= lines.length) setNextIndex(0)
   }
 
-  const stamp = () => {
-    if (!running) {
-      onNotify('Start the beat first, then stamp each bar as it lands')
+  const pickSongFile = async (file: File) => {
+    // A full song shares this browser's storage with the beats and takes, so a
+    // file too big to keep is refused here rather than filling the quota.
+    if (file.size > 60 * 1024 * 1024) {
+      onNotify('That file is larger than 60 MB — keep it as an MP3 or M4A.')
       return
     }
-    const at = Math.round(performance.now() - startRef.current)
+    setUploading(true)
+    try {
+      const id = uid()
+      await putTakeBlob(id, file)
+      const seconds = await audioSeconds(file).catch(() => 0)
+      const number = song.takes.length + 1
+      const added: Take = {
+        id,
+        name: file.name.replace(/\.[^.]+$/, '').trim() || `Full song ${String(number).padStart(2, '0')}`,
+        duration: seconds,
+        createdAt: Date.now(),
+        device: deviceId(),
+      }
+      onUpdateSong({ ...song, takes: [...song.takes, added] })
+      setTakeId(id)
+      if (seconds) setDuration(Math.round(seconds))
+      onNotify('Full song kept on this device')
+    } catch {
+      onNotify('That audio file could not be stored')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const stamp = () => {
+    if (!running) {
+      onNotify('Start the song or beat first, then stamp each bar as it lands')
+      return
+    }
+    const at = Math.round(clockMs(audioRef.current, startRef.current))
     setTimes((previous) => {
       const next = [...previous]
       next[nextIndex] = at
@@ -176,15 +281,56 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
           </button>
         ) : (
           <button className="primary-btn sm" onClick={() => void play()}>
-            <Play size={13} /> Play the beat
+            <Play size={13} /> {take ? 'Play the full song' : 'Play the beat'}
           </button>
         )}
         <button className="ghost-btn sm" onClick={stamp} disabled={!running}>
           <Timer size={13} /> Stamp the next bar
         </button>
       </div>
+
+      <div className="sync-source">
+        <label className="field">
+          <span className="field-label">Play along to</span>
+          <select
+            className="select"
+            value={takeId ?? ''}
+            onChange={(event) => {
+              const id = event.target.value || null
+              setTakeId(id)
+              const picked = id ? song.takes.find((item) => item.id === id) : undefined
+              if (picked?.duration) setDuration(Math.round(picked.duration))
+            }}
+            aria-label="What the clock runs on"
+          >
+            <option value="">The beat</option>
+            {song.takes.map((item) => (
+              <option key={item.id} value={item.id}>{item.name}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="ghost-btn sm"
+          onClick={() => songFileRef.current?.click()}
+          disabled={uploading}
+        >
+          <Upload size={13} /> {uploading ? 'Reading the file…' : 'Upload the full song'}
+        </button>
+        <input
+          ref={songFileRef}
+          type="file"
+          accept="audio/*"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) void pickSongFile(file)
+          }}
+        />
+      </div>
       <p className="tool-note">
-        Play the beat, then press Stamp (or the space bar) as each bar lands. Line {Math.min(nextIndex + 1, filled)} of{' '}
+        Play the beat — or upload the finished song above and play that — then press Stamp (or the
+        space bar) as each bar lands. Line {Math.min(nextIndex + 1, filled)} of{' '}
         {filled} · stamps so far {stamped}. A bar with no words keeps its time but is left out of the file.
       </p>
 
@@ -198,7 +344,7 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
               onClick={() => {
                 setTimes((previous) => {
                   const next = [...previous]
-                  next[index] = Math.round(performance.now() - startRef.current)
+                  next[index] = Math.round(clockMs(audioRef.current, startRef.current))
                   return next
                 })
                 onNotify('Restamped that bar')

@@ -22,7 +22,7 @@ interface Props {
   streak: number
   streakDays: string[]
   resolvedTheme: string
-  onCreateSong: (opts: { title: string; folder: string; genre: Genre; bpm: number }) => void
+  onCreateSong: (opts: { title: string; folder: string; genre: Genre; bpm: number; key?: string }) => void
   onOpenSong: (id: string) => void
   onRenameSong: (id: string, title: string) => void
   onMoveSong: (id: string, folder: string) => void
@@ -641,18 +641,26 @@ function CreateSongDialog({
   onClose: () => void
   folders: string[]
   defaultBpm: number
-  onCreate: (opts: { title: string; folder: string; genre: Genre; bpm: number }) => void
+  onCreate: (opts: { title: string; folder: string; genre: Genre; bpm: number; key?: string }) => void
 }) {
   const [title, setTitle] = useState('')
   const [folder, setFolder] = useState('Drafts')
   const [genre, setGenre] = useState<Genre>('hiphop')
   const [bpm, setBpm] = useState(defaultBpm)
+  const [songKey, setSongKey] = useState('')
 
   const submit = () => {
-    onCreate({ title: title.trim() || 'Untitled song', folder: folder.trim() || 'Drafts', genre, bpm })
+    onCreate({
+      title: title.trim() || 'Untitled song',
+      folder: folder.trim() || 'Drafts',
+      genre,
+      bpm,
+      key: songKey.trim() || undefined,
+    })
     setTitle('')
     setGenre('hiphop')
     setFolder('Drafts')
+    setSongKey('')
   }
 
   return (
@@ -703,6 +711,17 @@ function CreateSongDialog({
               <BpmInput className="text-input" value={bpm} onChange={setBpm} />
               <span>BPM</span>
             </div>
+          </label>
+          <label className="field">
+            <span className="field-label">Key</span>
+            <input
+              className="text-input"
+              placeholder="C# minor"
+              value={songKey}
+              onChange={(e) => setSongKey(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+              spellCheck={false}
+            />
           </label>
         </div>
         <div className="dialog-actions">

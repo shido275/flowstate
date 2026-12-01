@@ -22,6 +22,7 @@ const FIELDS = [
   { key: 'producer', label: 'Producer', placeholder: 'Who made the beat' },
   { key: 'album', label: 'Project', placeholder: 'Album, EP or mixtape' },
   { key: 'year', label: 'Year', placeholder: '2026' },
+  { key: 'key', label: 'Key', placeholder: 'C# minor' },
 ] as const
 
 type FieldKey = (typeof FIELDS)[number]['key']
@@ -32,6 +33,7 @@ function readFields(song: Song): Record<FieldKey, string> {
     producer: song.producer ?? '',
     album: song.album ?? '',
     year: song.year ?? '',
+    key: song.key ?? '',
   }
 }
 
@@ -304,7 +306,23 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
         </div>
 
         <div className="field-row">
-          {FIELDS.slice(2).map((field) => (
+          {FIELDS.slice(2, 4).map((field) => (
+            <label className="field" key={field.key}>
+              <span className="field-label">{field.label}</span>
+              <input
+                className="text-input"
+                value={draft[field.key]}
+                placeholder={field.placeholder}
+                onChange={(e) => setDraft((d) => ({ ...d, [field.key]: e.target.value }))}
+                onKeyDown={(e) => { if (e.key === 'Enter') save() }}
+                spellCheck={false}
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="field-row">
+          {FIELDS.slice(4).map((field) => (
             <label className="field" key={field.key}>
               <span className="field-label">{field.label}</span>
               <input

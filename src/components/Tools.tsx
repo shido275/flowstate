@@ -132,7 +132,7 @@ export default function Tools({
                 onNotify={onNotify}
               />
             )}
-            {tab === 'synced' && <SyncedLyrics song={song} onNotify={onNotify} />}
+            {tab === 'synced' && <SyncedLyrics song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'practice' && <PracticeTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'ideas' && <IdeasTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'song' && (

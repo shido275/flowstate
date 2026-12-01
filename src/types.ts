@@ -110,6 +110,8 @@ export interface Song {
   folder: string
   genre: Genre
   bpm: number
+  /** The musical key it is written in, e.g. "C# minor". Free text on purpose. */
+  key?: string
   beatStyle: BeatStyle
   topic: string
   keywords: string[]
