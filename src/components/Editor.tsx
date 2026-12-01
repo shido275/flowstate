@@ -398,8 +398,9 @@ export default function Editor({
       if (!beatAudioRef.current) {
         const blob = await getBeatBlob(id).catch(() => null)
         if (!blob) {
-          onNotify('That beat file is not on this device — playing the synth instead')
-          startSynthBeat()
+          // A beat is set, so the synth must not stand in for it: say what is
+          // missing and leave the song's own beat as the only thing this plays.
+          onNotify('That beat file is not on this device — add it again to play this song’s beat')
           return
         }
         const url = URL.createObjectURL(blob)
