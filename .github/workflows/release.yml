@@ -14,6 +14,15 @@ on:
 permissions:
   contents: write
 
+# One build per ref at a time: a newer push to the same branch cancels the pair of
+# installers the previous commit was still assembling, instead of queueing a
+# second full Windows and Android build behind it. Each tag has its own group and
+# is never cancelled, because a release cut short would publish a partial set of
+# assets — and neither a tag nor a manual run can cancel a branch build.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+
 jobs:
   # Only the macOS job is expensive (a 225 MB universal build on a 10x-billed
   # runner), so the changed paths are scoped before anything is queued. Windows
