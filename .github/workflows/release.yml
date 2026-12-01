@@ -545,7 +545,10 @@ jobs:
       - name: Install flatpak-builder and the runtime
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          # elfutils is not optional: flatpak-builder strips the app's shared
+          # libraries and splits their debuginfo with eu-strip, and fails the
+          # build outright when it cannot find it (the runner image has neither).
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           # The runtime, its SDK and the Electron BaseApp of the same branch: the
           # manifest asks for 26.08, so those are the refs that must exist.
