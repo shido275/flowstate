@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { beatEmbed } from './beatPlayer'
+import { beatEmbed, beatOrigin } from './beatPlayer'
 
 describe('beat embed', () => {
   it('points YouTube at its own player', () => {
@@ -44,6 +44,17 @@ describe('beat embed', () => {
   it('frames a BeatStars address without an id rather than guessing one', () => {
     const url = 'https://www.beatstars.com/beat/a-beat'
     expect(beatEmbed({ provider: 'beatstars', url })).toEqual({ src: url, height: 300, framed: true })
+  })
+
+  it('names the site whose player has to be reached', () => {
+    expect(beatOrigin({ provider: 'youtube', url: 'https://youtu.be/abc123' })).toBe(
+      'https://www.youtube.com',
+    )
+    expect(beatOrigin({ provider: 'soundcloud', url: 'https://soundcloud.com/x/y' })).toBe(
+      'https://w.soundcloud.com',
+    )
+    expect(beatOrigin({ provider: 'file', file: { id: 'f', name: 'a.mp3', type: 'audio/mpeg' } })).toBeNull()
+    expect(beatOrigin(undefined)).toBeNull()
   })
 
   it('has no player for files or no beat', () => {

@@ -14,8 +14,9 @@ import {
 } from '../lib/export'
 import { BeatEngine, tapBpm } from '../lib/audio'
 import { beatAddress, beatProviderLabel } from '../lib/beatSources'
-import { beatEmbed } from '../lib/beatPlayer'
-import { deleteTakeBlob, formatRelative, getBeatBlob } from '../lib/storage'
+import { beatEmbed, preconnectBeat } from '../lib/beatPlayer'
+import { beatSource, warmBeat } from '../lib/beatAudio'
+import { deleteTakeBlob, formatRelative } from '../lib/storage'
 import type { SongVersion } from '../lib/versions'
 import LineRow, { type WordTarget } from './LineRow'
 import WordDrawer from './WordDrawer'
@@ -88,18 +89,17 @@ export default function Editor({
   const lineRefs = useRef(new Map<string, HTMLTextAreaElement>())
   const engineRef = useRef<BeatEngine | null>(null)
   const beatAudioRef = useRef<HTMLAudioElement | null>(null)
-  const beatUrlRef = useRef<string | null>(null)
   const beatLoadingRef = useRef(false)
   const taps = useRef<number[]>([])
   const focusedOnce = useRef(false)
   const cover = useCoverState(song.cover)
   const beatFileId = song.beat?.provider === 'file' ? song.beat.file?.id : undefined
 
+  // The cache owns the beat's object URL and its warmed player, so leaving a
+  // song only has to stop the sound.
   const releaseBeatAudio = () => {
     beatAudioRef.current?.pause()
     beatAudioRef.current = null
-    if (beatUrlRef.current) URL.revokeObjectURL(beatUrlRef.current)
-    beatUrlRef.current = null
   }
 
   // Another song, another beat: let go of the file that was playing and close
@@ -110,6 +110,18 @@ export default function Editor({
     setPlaying(false)
     setBeatOpen(false)
   }, [beatFileId, song.beat?.url])
+
+  // Read the song's beat while the writer is still reading their bars, so the
+  // Beat button starts audio instead of a file read. The strip is warmed with it.
+  useEffect(() => {
+    warmBeat(beatFileId, ['dock', 'bar'])
+  }, [beatFileId])
+
+  // A linked beat's player has to reach its own site; start that handshake now
+  // rather than on the tap.
+  useEffect(() => {
+    preconnectBeat(song.beat)
+  }, [song.beat?.provider, song.beat?.url])
 
   const allLines = useMemo(
     () => song.sections.flatMap((s) => s.lines.map((l) => l.text)),
@@ -392,29 +404,20 @@ export default function Editor({
     setPlaying(true)
   }
 
-  // The file is read here, on the tap, rather than in the background: the dock
-  // must never answer "play" with the synth while the song's own beat is still
-  // being fetched.
+  // The beat is already read and buffered from when the song opened, so this is
+  // normally a play() on a loaded element. A beat that is set is never answered
+  // with the synth: if the file is gone, say so and play nothing.
   const playBeatFile = async (id: string) => {
     if (beatLoadingRef.current) return
     beatLoadingRef.current = true
     try {
-      if (!beatAudioRef.current) {
-        const blob = await getBeatBlob(id).catch(() => null)
-        if (!blob) {
-          // A beat is set, so the synth must not stand in for it: say what is
-          // missing and leave the song's own beat as the only thing this plays.
-          onNotify('That beat file is not on this device — add it again to play this song’s beat')
-          return
-        }
-        const url = URL.createObjectURL(blob)
-        beatUrlRef.current = url
-        const audio = new Audio(url)
-        audio.loop = true
-        audio.onended = () => setPlaying(false)
-        beatAudioRef.current = audio
+      const source = await beatSource(id, 'dock')
+      if (!source) {
+        onNotify('That beat file is not on this device — add it again to play this song’s beat')
+        return
       }
-      await beatAudioRef.current.play()
+      beatAudioRef.current = source.audio
+      await source.audio.play()
       setPlaying(true)
     } catch {
       setPlaying(false)

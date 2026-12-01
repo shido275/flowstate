@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Music2, Pause, Play, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { beatProviderLabel } from '../lib/beatSources'
-import { getBeatBlob } from '../lib/storage'
+import { beatSource } from '../lib/beatAudio'
 
 /**
  * The beat the song was written to. A linked beat opens where it lives (the
@@ -17,40 +17,32 @@ export default function BeatBar({ song, onEdit, onPlay }: { song: Song; onEdit: 
   const [playing, setPlaying] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
+  // The strip takes its player from the shared cache, so a beat the dock has
+  // already warmed is ready here on the first tap too.
   useEffect(() => {
     setPlaying(false)
     audioRef.current?.pause()
     audioRef.current = null
-    if (!file) {
-      setSrc(null)
-      return
-    }
+    setSrc(null)
+    if (!file) return
     let alive = true
-    let created: string | null = null
-    void getBeatBlob(file.id)
-      .then((blob) => {
-        if (!alive || !blob) return
-        created = URL.createObjectURL(blob)
-        setSrc(created)
+    void beatSource(file.id, 'bar')
+      .then((ready) => {
+        if (!alive || !ready) return
+        setSrc(ready.url)
+        audioRef.current = ready.audio
       })
       .catch(() => undefined)
     return () => {
       alive = false
-      if (created) URL.revokeObjectURL(created)
       audioRef.current?.pause()
       audioRef.current = null
     }
   }, [file?.id])
 
   const toggleFile = () => {
-    if (!src) return
-    if (!audioRef.current) {
-      const audio = new Audio(src)
-      audio.loop = true
-      audio.onended = () => setPlaying(false)
-      audioRef.current = audio
-    }
     const audio = audioRef.current
+    if (!audio) return
     if (playing) {
       audio.pause()
       setPlaying(false)

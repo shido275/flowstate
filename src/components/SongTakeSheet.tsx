@@ -10,7 +10,8 @@ import {
   type RecorderHandle,
 } from '../lib/audio'
 import { beatAddress } from '../lib/beatSources'
-import { deleteTakeBlob, deviceId, getBeatBlob, getTakeBlob, putTakeBlob } from '../lib/storage'
+import { deleteTakeBlob, deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
+import { beatSource, warmBeat } from '../lib/beatAudio'
 import { IconButton, Sheet, Switch } from './ui'
 
 interface Props {
@@ -32,7 +33,6 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
   const recorderRef = useRef<RecorderHandle | null>(null)
   const beatRef = useRef<BeatEngine | null>(null)
   const beatAudioRef = useRef<HTMLAudioElement | null>(null)
-  const beatUrlRef = useRef<string | null>(null)
   // Reading a beat file is asynchronous; a take stopped or a sheet closed while
   // it loads must not leave the beat playing afterwards.
   const beatRequestRef = useRef(0)
@@ -76,6 +76,13 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     }
   }, [])
 
+  // Read the beat when the booth opens, so the count-in lands on loaded audio
+  // rather than on a file read.
+  const boothBeatFileId = song.beat?.provider === 'file' ? song.beat.file?.id : undefined
+  useEffect(() => {
+    if (open) warmBeat(boothBeatFileId, ['take'])
+  }, [open, boothBeatFileId])
+
   const startRecording = async () => {
     if (recording || countdown !== null) return
     // The popup has to be opened inside the click, before the microphone prompt
@@ -115,8 +122,6 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     beatRequestRef.current += 1
     beatAudioRef.current?.pause()
     beatAudioRef.current = null
-    if (beatUrlRef.current) URL.revokeObjectURL(beatUrlRef.current)
-    beatUrlRef.current = null
   }
 
   // The booth follows the song: an uploaded beat loops under the take, and the
@@ -131,19 +136,16 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
       return
     }
     if (beat.provider === 'file' && beat.file) {
-      const blob = await getBeatBlob(beat.file.id).catch(() => null)
+      const source = await beatSource(beat.file.id, 'take')
       if (token !== beatRequestRef.current) return
-      if (!blob) {
+      if (!source) {
         onNotify('That beat file is not on this device — the take will record without it')
         return
       }
-      const url = URL.createObjectURL(blob)
-      beatUrlRef.current = url
-      const audio = new Audio(url)
-      audio.loop = true
-      audio.volume = Math.min(1, settings.volume * 0.6)
-      beatAudioRef.current = audio
-      void audio.play().catch(() => onNotify('Could not play the beat file'))
+      source.audio.loop = true
+      source.audio.volume = Math.min(1, settings.volume * 0.6)
+      beatAudioRef.current = source.audio
+      void source.audio.play().catch(() => onNotify('Could not play the beat file'))
       return
     }
     // A linked beat was opened in its own tab when recording started, before the

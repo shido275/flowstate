@@ -4,6 +4,7 @@ import type { BeatProvider, CoverArt, Song } from '../types'
 import { uid } from '../types'
 import { BEAT_PROVIDERS, beatProviderOption, readBeatLink } from '../lib/beatSources'
 import { deleteBeatBlob, deleteCoverBlob, putBeatBlob, putCoverBlob } from '../lib/storage'
+import { forgetBeat } from '../lib/beatAudio'
 import { coverFromFile } from '../lib/cover'
 import { IconButton, Sheet } from './ui'
 import { useCoverState } from './SongArt'
@@ -92,7 +93,10 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
     }
     const previous = song.beat?.file?.id
     onUpdateSong({ ...song, beat: { provider: beatProvider, url: read.url } })
-    if (previous) void deleteBeatBlob(previous)
+    if (previous) {
+      forgetBeat(previous)
+      void deleteBeatBlob(previous)
+    }
     setBeatError('')
     setBeatUrl(read.url)
     onNotify('Beat linked')
@@ -114,7 +118,10 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
         ...song,
         beat: { provider: 'file', file: { id, name: file.name, type: file.type || 'audio/mpeg' } },
       })
-      if (previous && previous !== id) void deleteBeatBlob(previous)
+      if (previous && previous !== id) {
+        forgetBeat(previous)
+        void deleteBeatBlob(previous)
+      }
       setBeatProvider('file')
       setBeatError('')
       onNotify('Beat file kept on this device')
@@ -130,7 +137,10 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
     const next: Song = { ...song }
     delete next.beat
     onUpdateSong(next)
-    if (id) void deleteBeatBlob(id)
+    if (id) {
+      forgetBeat(id)
+      void deleteBeatBlob(id)
+    }
     setBeatUrl('')
     onNotify('Beat removed')
   }

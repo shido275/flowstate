@@ -18,6 +18,7 @@ import {
   recordWritingDay,
   saveState,
 } from './lib/storage'
+import { forgetBeat } from './lib/beatAudio'
 import {
   deleteVersionsFor,
   saveVersion,
@@ -147,7 +148,10 @@ export default function App() {
     )
     song.takes.forEach((take) => void deleteTakeBlob(take.id))
     if (song.cover) void deleteCoverBlob(song.cover.id)
-    if (song.beat?.file) void deleteBeatBlob(song.beat.file.id)
+    if (song.beat?.file) {
+      forgetBeat(song.beat.file.id)
+      void deleteBeatBlob(song.beat.file.id)
+    }
     deleteVersionsFor([song.id])
   }, [])
 

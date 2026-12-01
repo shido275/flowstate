@@ -4,7 +4,7 @@ import type { Song } from '../types'
 import { BeatEngine } from '../lib/audio'
 import { buildLrc, lrcStamp, plainFromPoints, trackSeconds, type SyncPoint } from '../lib/lrc'
 import { publishLyrics } from '../lib/lrclib'
-import { getBeatBlob } from '../lib/storage'
+import { beatSource } from '../lib/beatAudio'
 
 interface Props {
   song: Song
@@ -34,7 +34,6 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
   const startRef = useRef(0)
   const engineRef = useRef<BeatEngine | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
-  const audioUrlRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   const points: SyncPoint[] = lines.map((text, index) => ({ at: times[index] ?? 0, text }))
@@ -69,8 +68,6 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
       engineRef.current = null
       audioRef.current?.pause()
       audioRef.current = null
-      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
-      audioUrlRef.current = null
       abortRef.current?.abort()
     }
   }, [])
@@ -79,15 +76,11 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
     const file = song.beat?.provider === 'file' ? song.beat.file : undefined
     setElapsed(0)
     if (file) {
-      const blob = await getBeatBlob(file.id).catch(() => null)
-      if (blob) {
-        if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
-        const url = URL.createObjectURL(blob)
-        audioUrlRef.current = url
-        const audio = new Audio(url)
-        audio.loop = false
-        audioRef.current = audio
-        void audio.play().catch(() => undefined)
+      const source = await beatSource(file.id, 'sync')
+      if (source) {
+        source.audio.loop = false
+        audioRef.current = source.audio
+        void source.audio.play().catch(() => undefined)
       }
     }
     if (!audioRef.current) {

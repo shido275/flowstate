@@ -59,3 +59,32 @@ export function beatEmbed(beat: SongBeat | undefined): BeatEmbed | null {
 
   return { src: address, height: 300, framed: true }
 }
+
+/** The site a linked beat's player is served from, or null for a file beat. */
+export function beatOrigin(beat: SongBeat | undefined): string | null {
+  const embed = beatEmbed(beat)
+  if (!embed) return null
+  try {
+    return new URL(embed.src).origin
+  } catch {
+    return null
+  }
+}
+
+const preconnected = new Set<string>()
+
+/**
+ * Open the connection to the site a linked beat plays from while the writer is
+ * still on the page. An embed opened cold waits on DNS and TLS before its player
+ * even starts downloading; this takes that wait off the tap.
+ */
+export function preconnectBeat(beat: SongBeat | undefined): void {
+  const origin = beatOrigin(beat)
+  if (!origin || preconnected.has(origin) || typeof document === 'undefined') return
+  preconnected.add(origin)
+  const link = document.createElement('link')
+  link.rel = 'preconnect'
+  link.href = origin
+  link.crossOrigin = ''
+  document.head.append(link)
+}
