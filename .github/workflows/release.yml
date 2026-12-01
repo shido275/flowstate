@@ -3,6 +3,10 @@ name: Release
 on:
   push:
     tags: ['v*']
+    # Every commit on main gets fresh installers in the run's artifacts. Every
+    # publish step is gated on a tag below, so this builds and keeps them
+    # without creating a release for each push.
+    branches: [main]
   # Manual run: builds the jobs and keeps their artifacts, but publishes nothing,
   # so the Android job can be proven without creating a release.
   workflow_dispatch:
