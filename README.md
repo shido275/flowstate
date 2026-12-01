@@ -136,7 +136,7 @@ The DMG is built on `macos-latest` for a `v*` tag, a manual run, and every push 
 
 ### Linux, the Play bundle and iOS
 
-`npx electron-builder --linux AppImage deb --publish never` produces `release/Flowstate-<version>-x86_64.AppImage` (one file, no install) and `release/Flowstate-<version>-x86_64.deb`. Neither format has a signing authority to verify against, so the hash in `SHA256SUMS.txt` is what tells a download apart. The Play bundle is `android/app/build/outputs/bundle/release/app-release.aab`, built and signed with the same key as the APK by `./gradlew bundleRelease`; CI verifies its signer with `keytool -printcert -jarfile` before publishing it. The iOS project is committed (`ios/`) and built with `npx cap sync ios`; the release job is off until the repository variable `IOS_BUILD` is `true`, because an installable `.ipa` needs an Apple team. When enabled it archives unsigned, and Sideloadly or AltStore re-signs it with your own Apple ID; an App Store submission needs the Developer Program certificate instead.
+`npx electron-builder --linux AppImage deb --publish never` produces `release/Flowstate-<version>-x86_64.AppImage` (one file, no install) and `release/Flowstate-<version>-amd64.deb`. Neither format has a signing authority to verify against, so the hash in `SHA256SUMS.txt` is what tells a download apart. The Play bundle is `android/app/build/outputs/bundle/release/app-release.aab`, built and signed with the same key as the APK by `./gradlew bundleRelease`; CI verifies its signer with `keytool -printcert -jarfile` before publishing it. The iOS project is committed (`ios/`) and built with `npx cap sync ios`; the release job is off until the repository variable `IOS_BUILD` is `true`, because an installable `.ipa` needs an Apple team. When enabled it archives unsigned, and Sideloadly or AltStore re-signs it with your own Apple ID; an App Store submission needs the Developer Program certificate instead.
 
 ## Cutting a release
 
@@ -157,7 +157,7 @@ git tag "v$(node -p "require('./package.json').version")"
 git push origin main --tags
 ```
 
-The tag run of `.github/workflows/release.yml` publishes one GitHub release with `Flowstate-Setup-<version>.exe`, `Flowstate-<version>.apk`, `Flowstate-<version>.aab`, `Flowstate-<version>-universal.dmg`, `Flowstate-<version>-x86_64.AppImage`, `Flowstate-<version>-x86_64.deb` and `SHA256SUMS.txt`. That release is **Latest**; the `/releases/tag/nightly` prerelease stays the rolling APK.
+The tag run of `.github/workflows/release.yml` publishes one GitHub release with `Flowstate-Setup-<version>.exe`, `Flowstate-<version>.apk`, `Flowstate-<version>.aab`, `Flowstate-<version>-universal.dmg`, `Flowstate-<version>-x86_64.AppImage`, `Flowstate-<version>-amd64.deb` and `SHA256SUMS.txt`. That release is **Latest**; the `/releases/tag/nightly` prerelease stays the rolling APK.
 4. For cloud sync, add repository **variables** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` under **Settings → Secrets and variables → Actions → Variables**. Both are read at build time, so a missing variable deploys a local-only demo — never a broken one.
 5. In the Supabase dashboard, set **Authentication → URL Configuration → Site URL** to the Pages URL and add it to the redirect allow list. Confirmation and password-reset emails otherwise point at `localhost`.
 6. Apply `supabase/migrations/*.sql` in order, or run `supabase link` then `supabase db push`; `supabase/config.toml` holds the local ports and auth settings.
