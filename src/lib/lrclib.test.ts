@@ -194,7 +194,8 @@ describe('lrclib', () => {
     const target = 'f'.repeat(64)
     const nonce = await solveChallenge(prefix, target, { batch: 64 })
     expect(nonce).toMatch(/^[0-9a-f]{16}$/)
-    expect(sha256Hex(encoder.encode(`${prefix}:${nonce}`)) < target).toBe(true)
+    // LRCLIB splits the token on ':' and hashes prefix + nonce without it.
+    expect(sha256Hex(encoder.encode(`${prefix}${nonce}`)) < target).toBe(true)
   })
 
   it('refuses a target it cannot compare', async () => {

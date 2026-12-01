@@ -4,9 +4,10 @@ import { sha256Hex, sha256Scratch } from './sha256'
  * Publishing timed lyrics to LRCLIB.
  *
  * LRCLIB has no accounts: it hands out a challenge and expects a nonce whose
- * `SHA-256(prefix:nonce)` falls below a target, then takes the lyrics at
- * `/api/publish` with that token. The search runs here, in chunks, so the tab
- * stays usable while it works.
+ * `SHA-256(prefix + nonce)` falls below a target, then takes the lyrics at
+ * `/api/publish` with that token (`prefix:nonce`, split by the server before it
+ * hashes the two halves back together without the colon). The search runs here,
+ * in chunks, so the tab stays usable while it works.
  */
 export const LRCLIB_API = 'https://lrclib.net/api'
 /** Browsers will not set a User-Agent; LRCLIB reads this header instead. */
@@ -71,7 +72,7 @@ const NONCE_DIGITS = 8
 const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 /**
- * The nonce for a challenge. The message is `prefix:` followed by 16 hex
+ * The nonce for a challenge. The message is the prefix followed by 16 hex
  * characters, so its padded block is the same size every try and the buffers are
  * reused; only the last eight characters change.
  */
@@ -82,7 +83,7 @@ export async function solveChallenge(
 ): Promise<string> {
   const wanted = target.trim().toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(wanted)) throw new Error('LRCLIB sent a challenge this app cannot read.')
-  const head = new TextEncoder().encode(`${prefix}:`)
+  const head = new TextEncoder().encode(prefix)
   const message = new Uint8Array(head.length + NONCE_CHARS)
   message.set(head)
   // The high half of the nonce stays zero; 2^32 tries is far past any target.

@@ -376,8 +376,12 @@ jobs:
   # SHA256SUMS.txt before the next one downloads it.
   linux:
     needs: macos
+    # A cancelled macOS job means no runner was ever handed to it — the case this
+    # repository keeps hitting — not that the code is broken, so Linux still
+    # builds. A genuine macOS failure keeps it from publishing a partial set.
     if: >-
-      always() && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
+      always() && (needs.macos.result == 'success' || needs.macos.result == 'skipped' ||
+      needs.macos.result == 'cancelled')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -522,7 +526,8 @@ jobs:
     if: >-
       always() &&
       (github.event_name == 'workflow_dispatch' || vars.FLATPAK_BUILD == 'true') &&
-      needs.ios.result != 'cancelled'
+      (needs.ios.result == 'success' || needs.ios.result == 'skipped' ||
+      needs.ios.result == 'cancelled')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

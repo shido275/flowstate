@@ -13,7 +13,8 @@ import {
   downloadSongJson, downloadSongLrc, downloadSongMarkdown, downloadSongTxt,
 } from '../lib/export'
 import { BeatEngine, tapBpm } from '../lib/audio'
-import { deleteTakeBlob, formatRelative } from '../lib/storage'
+import { beatAddress, beatProviderLabel } from '../lib/beatSources'
+import { deleteTakeBlob, formatRelative, getBeatBlob } from '../lib/storage'
 import type { SongVersion } from '../lib/versions'
 import LineRow, { type WordTarget } from './LineRow'
 import WordDrawer from './WordDrawer'
@@ -82,11 +83,38 @@ export default function Editor({
   const [sectionMenu, setSectionMenu] = useState<string | null>(null)
   const [pendingSectionDelete, setPendingSectionDelete] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [beatSrc, setBeatSrc] = useState<string | null>(null)
   const lineRefs = useRef(new Map<string, HTMLTextAreaElement>())
   const engineRef = useRef<BeatEngine | null>(null)
+  const beatAudioRef = useRef<HTMLAudioElement | null>(null)
   const taps = useRef<number[]>([])
   const focusedOnce = useRef(false)
   const cover = useCoverState(song.cover)
+  const beatFileId = song.beat?.provider === 'file' ? song.beat.file?.id : undefined
+
+  // A beat kept as a file lives in this browser, not in the song, so it is read
+  // back when the song opens and let go when another song does.
+  useEffect(() => {
+    engineRef.current?.stop()
+    beatAudioRef.current?.pause()
+    beatAudioRef.current = null
+    setPlaying(false)
+    setBeatSrc(null)
+    if (!beatFileId) return
+    let alive = true
+    let created: string | null = null
+    void getBeatBlob(beatFileId)
+      .then((blob) => {
+        if (!alive || !blob) return
+        created = URL.createObjectURL(blob)
+        setBeatSrc(created)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+      if (created) URL.revokeObjectURL(created)
+    }
+  }, [beatFileId])
 
   const allLines = useMemo(
     () => song.sections.flatMap((s) => s.lines.map((l) => l.text)),
@@ -141,6 +169,8 @@ export default function Editor({
     return () => {
       engineRef.current?.dispose()
       engineRef.current = null
+      beatAudioRef.current?.pause()
+      beatAudioRef.current = null
     }
   }, [])
 
@@ -362,15 +392,41 @@ export default function Editor({
     onNotify('Section deleted')
   }
 
+  // The dock plays whatever the song says it was written to: a file in place, a
+  // link in its own tab, and the synth only when there is no beat to follow —
+  // or when the beat file was never copied to this device.
   const toggleBeat = () => {
-    if (!engineRef.current) engineRef.current = new BeatEngine()
+    const beat = song.beat
     if (playing) {
-      engineRef.current.stop()
+      engineRef.current?.stop()
+      beatAudioRef.current?.pause()
       setPlaying(false)
-    } else {
-      engineRef.current.start(song.bpm, settings.beatStyle, settings.volume, settings.click)
-      setPlaying(true)
+      return
     }
+    const link = beatAddress(beat)
+    if (link) {
+      window.open(link, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (beat?.provider === 'file') {
+      if (beatSrc) {
+        if (!beatAudioRef.current) {
+          const audio = new Audio(beatSrc)
+          audio.loop = true
+          audio.onended = () => setPlaying(false)
+          beatAudioRef.current = audio
+        }
+        void beatAudioRef.current
+          .play()
+          .then(() => setPlaying(true))
+          .catch(() => setPlaying(false))
+        return
+      }
+      onNotify('That beat file is not on this device yet — playing the synth instead')
+    }
+    if (!engineRef.current) engineRef.current = new BeatEngine()
+    engineRef.current.start(song.bpm, settings.beatStyle, settings.volume, settings.click)
+    setPlaying(true)
   }
 
   const tapTempo = () => {
@@ -715,7 +771,19 @@ export default function Editor({
       </main>
 
       <div className="dock">
-        <button className={`dock-beat ${playing ? 'is-on' : ''}`} onClick={toggleBeat} title={playing ? 'Stop beat' : 'Play beat'}>
+        <button
+          className={`dock-beat ${playing ? 'is-on' : ''}`}
+          onClick={toggleBeat}
+          title={
+            playing
+              ? 'Stop the beat'
+              : song.beat
+                ? song.beat.provider === 'file'
+                  ? 'Play the beat file'
+                  : `Open the beat on ${beatProviderLabel(song.beat.provider)}`
+                : 'Play the synth beat'
+          }
+        >
           {playing ? <Pause size={16} /> : <Play size={16} />}
           <span>{playing ? 'Stop' : 'Beat'}</span>
         </button>
