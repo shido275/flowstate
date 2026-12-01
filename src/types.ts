@@ -111,10 +111,18 @@ export interface StreakState {
   best: number
 }
 
+/** The group every song starts in, and the one a removed group falls back to. */
+export const DEFAULT_FOLDER = 'Drafts'
+
 export interface AppState {
   version: 1
   songs: Song[]
   folders: string[]
+  /**
+   * Group names removed on this device, with when. Folders are unioned on sync,
+   * so leaving a name out is not enough: the other device would add it back.
+   */
+  removedFolders?: Record<string, number>
   settings: Settings
   streak: StreakState
   /** Cross-song snippet vault. */
@@ -201,7 +209,7 @@ export function newSong(opts: Partial<Song> = {}): Song {
     title: 'Untitled song',
     sections: [blankSection('verse', 'Verse 1'), blankSection('hook', 'Hook')],
     takes: [],
-    folder: 'Drafts',
+    folder: DEFAULT_FOLDER,
     genre: 'hiphop',
     bpm: 90,
     beatStyle: 'trap',
@@ -218,7 +226,8 @@ export function emptyState(): AppState {
   return {
     version: 1,
     songs: [],
-    folders: ['Drafts', 'Singles', 'EP'],
+    folders: [DEFAULT_FOLDER, 'Singles', 'EP'],
+    removedFolders: {},
     settings: { ...DEFAULT_SETTINGS },
     streak: { days: [], best: 0 },
     vault: [],

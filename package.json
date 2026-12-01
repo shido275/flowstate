@@ -1,7 +1,7 @@
 {
   "name": "flowstate-lyrics",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "license": "MIT",
   "author": "Flowstate contributors",
@@ -21,7 +21,7 @@
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "desktop": "npm run build && electron .",
     "desktop:installer": "npm run build && electron-builder --win nsis --publish never",
-    "desktop:mac": "npm run build && electron-builder --mac --publish never"
+    "desktop:mac": "npm run build && electron-builder --mac --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false"
   },
   "dependencies": {
     "@capacitor/core": "^8.6.2",

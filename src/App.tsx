@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppState, CoverArt, Line, Section, Settings, Song, Take, Genre } from './types'
-import { blankLine, newSong, streakCount, uid } from './types'
+import { DEFAULT_FOLDER, blankLine, newSong, streakCount, uid } from './types'
 import {
   STATE_KEY,
   deleteCoverBlob,
@@ -373,10 +373,62 @@ export default function App() {
     (name: string) => {
       const clean = name.trim()
       if (!clean) return
-      setState((prev) =>
-        prev.folders.includes(clean) ? prev : { ...prev, folders: [...prev.folders, clean] },
-      )
+      setState((prev) => {
+        // Reusing the name of a removed group brings it back rather than
+        // creating a second, identical-looking one.
+        const removedFolders = { ...(prev.removedFolders ?? {}) }
+        delete removedFolders[clean]
+        return {
+          ...prev,
+          removedFolders,
+          folders: prev.folders.includes(clean) ? prev.folders : [...prev.folders, clean],
+        }
+      })
       notify(`${clean} group ready`)
+    },
+    [notify],
+  )
+
+  /** Renaming a group renames it on its songs too; the old name is tombstoned. */
+  const renameFolder = useCallback(
+    (from: string, to: string) => {
+      const clean = to.trim()
+      if (!clean || clean === from || from === DEFAULT_FOLDER) return
+      const now = Date.now()
+      setState((prev) => {
+        const removedFolders = { ...(prev.removedFolders ?? {}), [from]: now }
+        delete removedFolders[clean]
+        return {
+          ...prev,
+          removedFolders,
+          folders: Array.from(new Set(prev.folders.map((f) => (f === from ? clean : f)))),
+          songs: prev.songs.map((s) =>
+            s.folder === from ? { ...s, folder: clean, updatedAt: now } : s,
+          ),
+        }
+      })
+      notify(`Renamed to ${clean}`)
+    },
+    [notify],
+  )
+
+  /**
+   * Removing a group never removes songs: they fall back to Drafts, which is what
+   * makes deleting an album created by mistake safe.
+   */
+  const deleteFolder = useCallback(
+    (name: string) => {
+      if (name === DEFAULT_FOLDER) return
+      const now = Date.now()
+      setState((prev) => ({
+        ...prev,
+        folders: prev.folders.filter((f) => f !== name),
+        removedFolders: { ...(prev.removedFolders ?? {}), [name]: now },
+        songs: prev.songs.map((s) =>
+          s.folder === name ? { ...s, folder: DEFAULT_FOLDER, updatedAt: now } : s,
+        ),
+      }))
+      notify(`${name} removed — its songs are back in ${DEFAULT_FOLDER}`)
     },
     [notify],
   )
@@ -702,6 +754,8 @@ export default function App() {
           onOpenSong={(id) => navigate({ name: 'song', id })}
           onRenameSong={(id, title) => mutateSong(id, (s) => ({ ...s, title }))}
           onCreateFolder={createFolder}
+          onRenameFolder={renameFolder}
+          onDeleteFolder={deleteFolder}
           onMoveSong={(id, folder) =>
             setState((prev) => ({
               ...prev,

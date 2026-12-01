@@ -89,7 +89,31 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      - run: npx electron-builder --win nsis --publish never
+      # With a code-signing certificate in WIN_CSC_LINK, electron-builder signs
+      # both the app and the installer; without one the build is unchanged and
+      # Windows keeps showing "Unknown publisher".
+      - name: Build the installer
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: npx electron-builder --win nsis --publish never
+
+      # SmartScreen only stops warning for a trusted signature, so say plainly
+      # which of the two this build is instead of assuming.
+      - name: Check the installer's signature
+        shell: pwsh
+        env:
+          SIGNING_KEY: ${{ secrets.WIN_CSC_LINK }}
+        run: |
+          $exe = Get-ChildItem release/*.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $exe.FullName
+          "Status: $($sig.Status)"
+          "Signer: $($sig.SignerCertificate.Subject)"
+          if ($env:SIGNING_KEY) {
+            if ($sig.Status -ne 'Valid') { throw "Installer is not validly signed ($($sig.Status))." }
+          } else {
+            Write-Host "::warning::No WIN_CSC_LINK secret, so the installer is unsigned and SmartScreen will warn."
+          }
 
       # The hash a winget manifest needs, printed where it is easy to copy.
       - name: Checksums
@@ -300,9 +324,32 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      # The app is ad-hoc signed, not notarised: there is no Apple Developer ID
-      # here, and macOS will not launch a bundle with no signature at all.
-      - run: npx electron-builder --mac --publish never
+      # A Developer ID in MAC_CSC_LINK gets a real signature, and the notary
+      # service picks it up from the Apple ID variables beside it. With no
+      # certificate, ad-hoc signing is the only thing that lets Apple Silicon
+      # launch the bundle, and that needs the hardened runtime off.
+      - name: Build the DMG
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "${CSC_LINK:-}" ]; then
+            npx electron-builder --mac --publish never
+          else
+            echo "::warning::No MAC_CSC_LINK secret, so the DMG is ad-hoc signed and not notarised."
+            npx electron-builder --mac --publish never \
+              --config.mac.identity=- --config.mac.hardenedRuntime=false
+          fi
+
+      - name: Check the app's signature
+        run: |
+          app=$(find release -maxdepth 2 -name 'Flowstate.app' -type d | head -1)
+          echo "app: $app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv --verbose=2 "$app" 2>&1 | grep -E 'Authority|Signature|TeamIdentifier' || true
 
       - uses: actions/upload-artifact@v7
         with:

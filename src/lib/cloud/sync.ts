@@ -1,4 +1,5 @@
 import type { AppState, Snippet, Settings, Song } from '../../types'
+import { DEFAULT_FOLDER } from '../../types'
 import { normalizeSong } from '../storage'
 
 /** The shape of a row in public.songs as the client reads it. */
@@ -21,6 +22,8 @@ export interface RemoteSong {
 export interface PrefsDoc {
   settings: Settings
   folders: string[]
+  /** Groups removed here, so a union merge cannot resurrect one. */
+  removedFolders?: Record<string, number>
   vault: Snippet[]
   lexicon: Record<string, string>
   lexiconAt?: Record<string, number>
@@ -109,6 +112,7 @@ export function prefsFromState(state: AppState): PrefsDoc {
   return {
     settings: state.settings,
     folders: state.folders,
+    removedFolders: state.removedFolders ?? {},
     vault: state.vault,
     lexicon: state.lexicon,
     lexiconAt: state.lexiconAt ?? {},
@@ -150,6 +154,7 @@ function mergeTombstones(
 export function mergePrefs(local: PrefsDoc, remote: Partial<PrefsDoc>): PrefsDoc {
   const removedVault = mergeTombstones(local.removedVault, remote.removedVault)
   const removedLexicon = mergeTombstones(local.removedLexicon, remote.removedLexicon)
+  const removedFolders = mergeTombstones(local.removedFolders, remote.removedFolders)
 
   const vaultKept = dedupeSnippets([...(local.vault ?? []), ...(remote.vault ?? [])]).filter(
     (snippet) => !(snippet.id in removedVault),
@@ -186,7 +191,12 @@ export function mergePrefs(local: PrefsDoc, remote: Partial<PrefsDoc>): PrefsDoc
 
   return {
     settings: { ...local.settings, ...(remote.settings ?? {}) },
-    folders: Array.from(new Set([...(remote.folders ?? []), ...local.folders])),
+    // Folders are additive, but a name removed on either side stays gone; Drafts
+    // is built in and always survives.
+    folders: Array.from(new Set([...(remote.folders ?? []), ...local.folders])).filter(
+      (name) => name === DEFAULT_FOLDER || !(name in removedFolders),
+    ),
+    removedFolders,
     vault,
     lexicon,
     lexiconAt,

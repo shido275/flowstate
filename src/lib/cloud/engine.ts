@@ -76,6 +76,7 @@ export function prefsPatch(current: AppState, doc: Partial<PrefsDoc>): Partial<A
   return {
     settings: { ...current.settings, ...(doc.settings ?? {}) },
     folders: doc.folders?.length ? doc.folders : current.folders,
+    removedFolders: doc.removedFolders ?? current.removedFolders,
     vault: Array.isArray(doc.vault) ? doc.vault : current.vault,
     lexicon:
       doc.lexicon && typeof doc.lexicon === 'object' ? doc.lexicon : current.lexicon,

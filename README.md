@@ -22,6 +22,7 @@ npm test         # analyzer and export smoke tests
 - Undo and redo across lyric and library edits (`⌘/Ctrl+Z`, `⇧⌘/Ctrl+Z`), grouped per typing burst
 - Automatic version history — a snapshot every two minutes and when you leave a song, plus manual saves and one-tap restore
 - Section types (intro, verse, pre-chorus, hook, bridge, outro), targets and reordering
+- Groups for albums, EPs and singles: every song belongs to one, and a group can be renamed or removed without its songs going anywhere (removing one returns them to Drafts)
 - Per-bar drafts, voice takes recorded to IndexedDB, and a local “spark” co-writer
 - Double-click any word for rhymes, same-syllable words, swaps and multi-syllable phrases
 - Ghost rhymes on empty bars, focus mode, keyboard-first editing, paste-a-verse support
@@ -97,7 +98,7 @@ npm run desktop            # build, then open the desktop app
 npm run desktop:installer  # build the NSIS installer (run this on Windows)
 ```
 
-The installer lands in `release/Flowstate-Setup-<version>.exe` and installs per user, so no admin prompt. It is **not code signed**, so Windows shows "Unknown publisher" and SmartScreen until you configure `win.sign` in `electron-builder.yml` (an OV/EV certificate or Azure Trusted Signing).
+The installer lands in `release/Flowstate-Setup-<version>.exe` and installs per user, so no admin prompt. It is code signed when the repository secrets `WIN_CSC_LINK` (a base64 `.pfx`) and `WIN_CSC_KEY_PASSWORD` are set: electron-builder signs the app and the installer with that certificate, and the workflow fails the build if `Get-AuthenticodeSignature` does not report **Valid**. Without them the build is unchanged and Windows shows "Unknown publisher". A trusted certificate is what stops SmartScreen warning; reputation builds up per certificate, so a brand-new certificate warns on its first downloads. An EV certificate needs a hardware token and so cannot be used here — Azure Trusted Signing (`win.sign` in `electron-builder.yml`) is the CI-friendly alternative.
 
 Every push to `main` runs `.github/workflows/release.yml` as a dry run: the Windows installer and Android APK are built and kept under that run's **Artifacts**, and nothing is published. Pushing a `v*` tag additionally attaches the installers to a GitHub release together with `SHA256SUMS.txt` — the URL and hash a winget manifest needs. Set `FLOWSTATE_DEV_URL=http://localhost:3000` to point the shell at `npm run dev` instead of `dist/`.
 
@@ -120,6 +121,8 @@ xattr -dr com.apple.quarantine /Applications/Flowstate.app
 ```
 
 The booth recorder asks for microphone access on first use; `NSMicrophoneUsageDescription` in `electron-builder.yml` is the string macOS shows in that prompt. Shipping a Gatekeeper-clean build means your own Apple Developer account: replace `identity: '-'` with your certificate, provide it to CI through `CSC_LINK`/`CSC_KEY_PASSWORD`, and enable notarisation (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`).
+
+Signing is optional but supported: set `MAC_CSC_LINK` (a base64 `.p12` holding a **Developer ID Application** certificate) and `MAC_CSC_KEY_PASSWORD`, plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, and the workflow builds with the real certificate and lets electron-builder notarise it — hardened runtime is on for that path, and `build/entitlements.mac.plist` supplies the microphone entitlement it would otherwise deny. With no certificate the DMG is ad-hoc signed, as described above, and the workflow logs a warning instead of failing.
 
 The DMG is built on `macos-latest` for a `v*` tag, a manual run, or a push that touches the desktop shell or its packaging — `electron/`, `build/`, `public/icons/`, `electron-builder.yml`, `package.json`/`package-lock.json`, or `.github/workflows/release.yml`. Ordinary source edits skip it, because the universal build merges two Electron copies and is 225 MB of 10x-billed runner. On a release it joins the release with its hash appended to `SHA256SUMS.txt`.
 

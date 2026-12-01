@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Cloud, CloudOff, Flame, Folder, ImageOff, ListFilter, Moon, MoreHorizontal, Music2, Plus, RotateCcw,
-  Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
+  Cloud, CloudOff, Flame, Folder, ImageOff, ListFilter, Moon, MoreHorizontal, Music2, Pencil, Plus,
+  RotateCcw, Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
 } from 'lucide-react'
 import type { Settings, Song, Genre } from '../types'
-import { GENRE_LABELS, GENRE_OPTIONS, lineCount, todayKey } from '../types'
+import { DEFAULT_FOLDER, GENRE_LABELS, GENRE_OPTIONS, lineCount, todayKey } from '../types'
 import { formatRelative, greeting } from '../lib/storage'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { BpmInput, IconButton, Sheet, WaveMark } from './ui'
@@ -27,6 +27,8 @@ interface Props {
   onRenameSong: (id: string, title: string) => void
   onMoveSong: (id: string, folder: string) => void
   onCreateFolder: (name: string) => void
+  onRenameFolder: (from: string, to: string) => void
+  onDeleteFolder: (name: string) => void
   onDeleteSong: (id: string) => void
   onRestoreSong: (id: string) => void
   onPurgeSong: (id: string) => void
@@ -52,7 +54,8 @@ const snippetOf = (song: Song) => {
 export default function Home(props: Props) {
   const {
     songs, folders, settings, lexicon, streak, streakDays, resolvedTheme, onCreateSong, onOpenSong,
-    onRenameSong, onMoveSong, onCreateFolder, onDeleteSong, onRestoreSong, onPurgeSong,
+    onRenameSong, onMoveSong, onCreateFolder, onRenameFolder, onDeleteFolder,
+    onDeleteSong, onRestoreSong, onPurgeSong,
     onDuplicateSong, onUpdateSettings, onUpdateLexicon, onImportBackup, onExportBackup,
     onDeleteAllSongs, onNotify, onToggleTheme, cloud,
   } = props
@@ -69,6 +72,10 @@ export default function Home(props: Props) {
   const [cloudOpen, setCloudOpen] = useState(false)
   const [groupOpen, setGroupOpen] = useState(false)
   const [groupName, setGroupName] = useState('')
+  const [manageOpen, setManageOpen] = useState(false)
+  const [editGroup, setEditGroup] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
+  const [armedDelete, setArmedDelete] = useState<string | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
 
   // A reset link signs you in; ask for the new password instead of leaving you
@@ -120,6 +127,21 @@ export default function Home(props: Props) {
     setGroupName('')
     setGroupOpen(false)
     setFilter(name)
+  }
+
+  const commitRename = () => {
+    const from = editGroup
+    const next = editName.trim()
+    setEditGroup(null)
+    if (!from || !next || next === from) return
+    onRenameFolder(from, next)
+    if (filter === from) setFilter(next)
+  }
+
+  const removeGroup = (name: string) => {
+    onDeleteFolder(name)
+    setArmedDelete(null)
+    if (filter === name) setFilter('all')
   }
 
   const cloudLabel =
@@ -238,9 +260,14 @@ export default function Home(props: Props) {
           <div className="group-strip">
             <div className="group-strip-head">
               <span className="eyebrow">Groups · albums, EPs &amp; singles</span>
-              <button className="ghost-btn sm" onClick={() => setGroupOpen(true)}>
-                <Plus size={13} /> New album or EP
-              </button>
+              <div className="group-strip-actions">
+                <button className="ghost-btn sm" onClick={() => setGroupOpen(true)}>
+                  <Plus size={13} /> New album or EP
+                </button>
+                <button className="ghost-btn sm" onClick={() => setManageOpen(true)}>
+                  <Pencil size={13} /> Manage
+                </button>
+              </div>
             </div>
             <div className="folder-row">
               <button className={`chip ${filter === 'all' ? 'is-on' : ''}`} onClick={() => setFilter('all')}>
@@ -402,6 +429,79 @@ export default function Home(props: Props) {
       <button className="fab" onClick={() => setCreateOpen(true)}>
         <Plus size={20} /> Create
       </button>
+
+      <Sheet
+        open={manageOpen}
+        onClose={() => { setManageOpen(false); setEditGroup(null); setArmedDelete(null) }}
+        className="dialog-sm"
+        label="Manage groups"
+      >
+        <div className="sheet-head">
+          <div>
+            <span className="eyebrow">Groups</span>
+            <h2>Rename or remove</h2>
+          </div>
+          <IconButton onClick={() => { setManageOpen(false); setEditGroup(null) }} aria-label="Close">
+            <X size={16} />
+          </IconButton>
+        </div>
+        <div className="details-body">
+          <p className="tool-note">
+            Renaming a group renames it on every song inside it. Removing one moves its songs
+            back to {DEFAULT_FOLDER}, so nothing is lost — that is how an album created by
+            mistake goes away.
+          </p>
+          <div className="group-manage">
+            {folders.map((f) => {
+              const count = active.filter((s) => s.folder === f).length
+              return (
+                <div className="group-manage-row" key={f}>
+                  {editGroup === f ? (
+                    <input
+                      autoFocus
+                      className="text-input"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitRename()
+                        if (e.key === 'Escape') setEditGroup(null)
+                      }}
+                      aria-label={`Rename ${f}`}
+                    />
+                  ) : (
+                    <span className="group-manage-name"><Folder size={13} /> {f}</span>
+                  )}
+                  <span className="group-manage-count">{count}</span>
+                  {f === DEFAULT_FOLDER ? (
+                    <span className="group-manage-builtin">built in</span>
+                  ) : editGroup === f ? (
+                    <div className="group-manage-actions">
+                      <button className="ghost-btn sm" onClick={commitRename}>Save</button>
+                      <button className="ghost-btn sm" onClick={() => setEditGroup(null)}>Cancel</button>
+                    </div>
+                  ) : (
+                    <div className="group-manage-actions">
+                      <button
+                        className="icon-mini"
+                        aria-label={`Rename ${f}`}
+                        onClick={() => { setEditGroup(f); setEditName(f) }}
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        className={`ghost-btn sm danger ${armedDelete === f ? 'is-armed' : ''}`}
+                        onClick={() => (armedDelete === f ? removeGroup(f) : setArmedDelete(f))}
+                      >
+                        <Trash2 size={13} /> {armedDelete === f ? 'Tap again' : 'Remove'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </Sheet>
 
       <Sheet open={groupOpen} onClose={() => setGroupOpen(false)} className="dialog-sm" label="New album or EP">
         <div className="dialog">

@@ -24,8 +24,9 @@ win:
         - x64
   icon: build/icon.ico
   artifactName: Flowstate-Setup-${version}.${ext}
-  # No certificate is configured, so the installer is unsigned and Windows will
-  # show "Unknown publisher" until win.sign (or Azure Trusted Signing) is set.
+  # Nothing is configured here on purpose: electron-builder signs the app and the
+  # installer with the certificate in WIN_CSC_LINK when the release workflow
+  # supplies one, and leaves both unsigned when it does not.
 
 # One fat build for both Mac architectures: a single download, and a single hash
 # for the release checksums.
@@ -38,12 +39,16 @@ mac:
   artifactName: Flowstate-${version}-${arch}.${ext}
   # 512px is the largest icon in the tree; electron-builder converts it to .icns.
   icon: public/icons/icon-512.png
-  # No Apple Developer ID ships with this project, so the bundle is ad-hoc signed.
-  # Apple Silicon refuses to launch a wholly unsigned app, while an ad-hoc one
-  # only needs the quarantine flag cleared on first launch (see README). Hardened
-  # runtime is off because ad-hoc signing plus hardened runtime blocks launch.
-  identity: '-'
-  hardenedRuntime: false
+  # Signing is decided by the build, not here. With a Developer ID in
+  # MAC_CSC_LINK, electron-builder signs with it (hardened runtime on by default,
+  # which the notary service also requires) and notarises when the Apple ID
+  # variables are present. With no certificate the release workflow passes
+  # `--config.mac.identity=- --config.mac.hardenedRuntime=false` to ad-hoc sign:
+  # Apple Silicon refuses to launch a wholly unsigned app, and ad-hoc signing
+  # plus hardened runtime blocks launch. `npm run desktop:mac` passes the same
+  # two flags, so a local build matches a CI build with no certificate.
+  # build/entitlements.mac.plist supplies the microphone entitlement hardened
+  # runtime would otherwise deny.
   gatekeeperAssess: false
   # macOS reads this string when the booth recorder asks for the microphone.
   extendInfo:

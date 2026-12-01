@@ -1,5 +1,12 @@
 import type { AppState, CoverArt, Genre, Song } from '../types'
-import { DEFAULT_COVER_TYPE, DEFAULT_SETTINGS, GENRE_OPTIONS, emptyState, todayKey } from '../types'
+import {
+  DEFAULT_COVER_TYPE,
+  DEFAULT_FOLDER,
+  DEFAULT_SETTINGS,
+  GENRE_OPTIONS,
+  emptyState,
+  todayKey,
+} from '../types'
 
 export const STATE_KEY = 'flowstate.state.v1'
 const DEVICE_KEY = 'flowstate.device.v1'
@@ -127,10 +134,16 @@ export function normalizeState(parsed: Partial<AppState> | null | undefined): Ap
         .filter((s): s is Song => !!s && typeof s.id === 'string' && Array.isArray(s.sections))
         .map(normalizeSong)
     : []
+  // A group removed here stays removed: the name is filtered out of a save that
+  // still lists it, including one written by a device that has not synced yet.
+  const removedFolders = numberMap(parsed.removedFolders)
   return {
     version: 1,
     songs,
-    folders: Array.isArray(parsed.folders) && parsed.folders.length ? parsed.folders : base.folders,
+    removedFolders,
+    folders: (Array.isArray(parsed.folders) && parsed.folders.length ? parsed.folders : base.folders).filter(
+      (name) => name === DEFAULT_FOLDER || !(name in removedFolders),
+    ),
     settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
     streak: {
       days: Array.isArray(parsed.streak?.days) ? parsed.streak!.days : [],

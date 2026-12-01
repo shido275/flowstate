@@ -153,6 +153,15 @@ describe('mergePrefs', () => {
     expect(merged.lexicon).toEqual({ nginx: 'N GIN X', read: 'RED' })
   })
 
+  it('does not bring back a group that was removed', () => {
+    const merged = mergePrefs(
+      { ...local, folders: ['Drafts'], removedFolders: { EP: 5 } },
+      { folders: ['Drafts', 'EP', 'Singles'] },
+    )
+    expect(merged.folders).toEqual(['Drafts', 'Singles'])
+    expect(merged.removedFolders).toEqual({ EP: 5 })
+  })
+
   it('lets the cloud win on settings', () => {
     const merged = mergePrefs(local, { settings: { ...DEFAULT_SETTINGS, bpm: 140 } })
     expect(merged.settings.bpm).toBe(140)

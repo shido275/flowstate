@@ -439,6 +439,25 @@ input[type='range']::-moz-range-thumb {
 .folder-chip { text-transform: none; }
 .chip-count { font-size: 10px; opacity: 0.6; font-variant-numeric: tabular-nums; }
 .chip.is-on .chip-count { opacity: 0.75; }
+.group-strip-actions { display: flex; align-items: center; gap: 6px; }
+
+.group-manage { display: flex; flex-direction: column; gap: 6px; }
+.group-manage-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--surface);
+}
+.group-manage-name {
+  flex: 1; min-width: 0;
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.group-manage-row .text-input { flex: 1; font-size: 12.5px; }
+.group-manage-count { font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.group-manage-builtin { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.group-manage-actions { display: flex; align-items: center; gap: 6px; }
 
 .song-grid { display: flex; flex-direction: column; gap: 15px; margin-top: 16px; }
 .song-card {
