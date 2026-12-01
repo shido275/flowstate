@@ -288,22 +288,23 @@ jobs:
             Flowstate-*.aab
             SHA256SUMS.txt
 
-  # A universal macOS build, so one DMG installs on Intel and Apple Silicon. It
-  # waits on `android` because both jobs append to the same SHA256SUMS.txt: each
-  # one downloads what the previous job uploaded before adding its own line.
+  # A universal macOS build, so one DMG installs on Intel and Apple Silicon.
   macos:
-    needs: android
+    needs: linux
     # A release and a manual run get the macOS runner; a push to main does not.
-    # The repository has one macOS runner, so a branch build that started at the
-    # same moment as a tag could sit in the queue ahead of it, and the tag's job
-    # was then cancelled before it ever started — which took `linux` with it, so
-    # the release shipped with no DMG, AppImage or .deb and needed a re-run.
+    # The repository has one macOS runner, and it is not always handed out: a job
+    # that waits for it too long is cancelled, and GitHub then skips every job
+    # that needs it — even with `always()`. That is how a release shipped with no
+    # AppImage or .deb and had to be re-run. So the macOS job is the only thing
+    # that depends on the macOS runner: it runs last in the chain, after Linux has
+    # published its packages, and a branch build never asks for that runner at all
+    # — it used to hold it while a tag's job queued behind it.
     # The DMG still carries every renderer change, because it is built from the
-    # tagged commit that publishes it; the branch build keeps the Windows,
-    # Linux and Android artifacts. A failed APK job skips it, because a broken
-    # commit should not publish installers.
+    # tagged commit that publishes it; the branch build keeps the Windows, Linux
+    # and Android artifacts. A failed Linux job skips it, because a broken commit
+    # should not publish installers.
     if: >-
-      always() && (needs.android.result == 'success' || needs.android.result == 'skipped') &&
+      always() && (needs.linux.result == 'success' || needs.linux.result == 'skipped') &&
       (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
     runs-on: macos-latest
     steps:
@@ -378,19 +379,16 @@ jobs:
             SHA256SUMS.txt
 
   # Linux ships as an AppImage and a .deb, both built from the same dist/ as the
-  # website. On a release it waits on `macos`, because every job appends to the
-  # same SHA256SUMS.txt before the next one downloads it; on a push to main there
-  # is no macOS job to wait for, so it builds straight from the APK job and its
-  # packages stay in the run's artifacts.
+  # website. It runs on an Ubuntu runner and needs nothing from macOS, so it
+  # builds straight after the APK job on every kind of run — the macOS job now
+  # waits for it, not the other way round, and appends the DMG hash after the
+  # Linux ones (every job downloads the checksums the previous one uploaded).
   linux:
-    needs: [android, macos]
-    # A cancelled macOS job means no runner was ever handed to it, not that the
-    # code is broken, so the Linux packages still build. A genuine macOS failure
-    # keeps a release from publishing a partial set.
+    needs: android
+    # A failed APK job skips it, because a broken commit should not publish
+    # installers; nothing else can take the Linux packages away.
     if: >-
-      always() && needs.android.result == 'success' &&
-      (needs.macos.result == 'success' || needs.macos.result == 'cancelled' ||
-      (needs.macos.result == 'skipped' && !startsWith(github.ref, 'refs/tags/')))
+      always() && needs.android.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
