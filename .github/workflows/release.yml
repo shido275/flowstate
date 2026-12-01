@@ -444,8 +444,13 @@ jobs:
   # ID — an App Store submission needs the Developer Program certificate instead.
   ios:
     needs: linux
+    # Xcode exists only on a macOS runner and the .ipa is published only by a tag,
+    # so a push to main leaves that runner to the release for the same reason the
+    # DMG job does: a branch job holding it is what got the tag's macOS job
+    # cancelled and took `linux` with it.
     if: >-
       always() && vars.IOS_BUILD == 'true' &&
+      (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') &&
       (needs.linux.result == 'success' || needs.linux.result == 'skipped')
     runs-on: macos-latest
     steps:
@@ -525,7 +530,7 @@ jobs:
   # must not be able to fail a release: set the repository variable
   # FLATPAK_BUILD to true to include it. A manual dispatch always builds it, so
   # the job can be proven without the variable and without publishing anything.
-  # It waits on `ios` (itself skipped without IOS_BUILD) only to stay last in line
+  # It waits on `ios` (itself skipped without IOS_BUILD, and outside a release) only to stay last in line
   # for SHA256SUMS.txt, which every job downloads and appends to — not for the
   # archive itself. So it runs after a failed iOS job too: a flaky Xcode package
   # download costing the IPA must not also cost the flatpak, and the checksum
