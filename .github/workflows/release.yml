@@ -284,7 +284,7 @@ jobs:
           # so drop a previous APK line before appending instead of listing it twice.
           grep -v '  Flowstate-.*\.apk$' SHA256SUMS.txt > SHA256SUMS.tmp || true
           mv SHA256SUMS.tmp SHA256SUMS.txt
-          sha256sum Flowstate-*-debug.apk >> SHA256SUMS.txt
+          sha256sum Flowstate-*.apk >> SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       # The release already exists (the windows job made it), so no
