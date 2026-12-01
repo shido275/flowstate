@@ -505,6 +505,104 @@ jobs:
             Flowstate-*-unsigned.ipa
             SHA256SUMS.txt
 
+  # A single-file .flatpak built by flatpak-builder from flatpak/com.flowstate.Flowstate.yml:
+  # the freedesktop runtime, the Electron BaseApp (which carries zypak, so the
+  # app keeps Chromium's sandbox), and the same release/linux-unpacked the
+  # AppImage is made from. It is opt-in, because a bundle nobody has asked for
+  # must not be able to fail a release: set the repository variable
+  # FLATPAK_BUILD to true to include it. A manual dispatch always builds it, so
+  # the job can be proven without the variable and without publishing anything.
+  # It waits on `ios` (itself skipped without IOS_BUILD) to stay last in line for
+  # SHA256SUMS.txt, which every job downloads and appends to.
+  flatpak:
+    needs: ios
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' || vars.FLATPAK_BUILD == 'true') &&
+      (needs.ios.result == 'success' || needs.ios.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Sync is build-time configuration, exactly as in the other builds.
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+
+      # flatpak-builder installs a directory, so the app is packed the way the
+      # AppImage packs it and the manifest copies that directory in.
+      - name: Pack the app the flatpak installs
+        run: npx electron-builder --linux dir --publish never
+
+      - name: Install flatpak-builder and the runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          # The runtime, its SDK and the Electron BaseApp of the same branch: the
+          # manifest asks for 26.08, so those are the refs that must exist.
+          flatpak install --user --noninteractive \
+            flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
+            org.electronjs.Electron2.BaseApp//26.08
+
+      - name: Build the flatpak
+        run: |
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --install-deps-from=flathub \
+            --repo=flatpak-repo --state-dir=.flatpak-builder flatpak-build \
+            flatpak/com.flowstate.Flowstate.yml
+          version=$(node -p "require('./package.json').version")
+          flatpak build-bundle flatpak-repo "Flowstate-$version-x86_64.flatpak" com.flowstate.Flowstate
+          ls -l Flowstate-*.flatpak
+
+      # A bundle that builds but does not install is not a package, so install it
+      # and look inside the sandbox: the app files, the menu entry, and the zypak
+      # wrapper the launcher depends on.
+      - name: Check the bundle installs and carries zypak
+        run: |
+          flatpak install --user --noninteractive Flowstate-*.flatpak
+          flatpak info --show-metadata com.flowstate.Flowstate | tee metadata.txt
+          grep -q '^command=flowstate$' metadata.txt
+          flatpak run --command=sh com.flowstate.Flowstate -c '
+            set -e
+            test -x /app/flowstate/flowstate-lyrics
+            test -f /app/flowstate/resources/app.asar
+            test -f /app/share/applications/com.flowstate.Flowstate.desktop
+            test -f /app/share/icons/hicolor/512x512/apps/com.flowstate.Flowstate.png
+            command -v zypak-wrapper
+          '
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-bundle
+          path: Flowstate-*.flatpak
+          if-no-files-found: error
+
+      - name: Add the flatpak hash to the release checksums
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern SHA256SUMS.txt --clobber -D .
+          grep -v '  Flowstate-.*\.flatpak$' SHA256SUMS.txt > SHA256SUMS.tmp || true
+          mv SHA256SUMS.tmp SHA256SUMS.txt
+          sha256sum Flowstate-*.flatpak >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          overwrite_files: true
+          files: |
+            Flowstate-*.flatpak
+            SHA256SUMS.txt
+
   # Opens the microsoft/winget-pkgs update PR for the release that the windows
   # job just published. wingetcreate update can only bump a package that already
   # exists, so this stays off until the hand-submitted 1.0.0 manifest is merged

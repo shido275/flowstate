@@ -9,7 +9,13 @@ dist
 *.AppImage
 *.deb
 *.ipa
+*.flatpak
 release
+
+# flatpak-builder's working tree, repo and state.
+flatpak-build
+flatpak-repo
+.flatpak-builder
 
 # Capacitor copies the built renderer into the native projects on `cap sync`.
 ios/App/App/public

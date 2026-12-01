@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Flowstate
+Comment=A calm place to write songs
+Exec=flowstate
+Icon=com.flowstate.Flowstate
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;
+Keywords=lyrics;songwriting;music;rhyme;
+# Electron names its window after package.json, which is flowstate-lyrics.
+StartupWMClass=flowstate-lyrics

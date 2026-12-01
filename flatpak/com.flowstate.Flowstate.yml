@@ -1,0 +1,60 @@
+# Flatpak manifest for the desktop app. The `flatpak` job in
+# .github/workflows/release.yml packs `release/linux-unpacked` first, so the
+# bundle carries the same renderer build as the AppImage, the .deb and the
+# website.
+app-id: com.flowstate.Flowstate
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+# The Electron BaseApp is that runtime plus Electron's own shared libraries and
+# zypak. zypak is the reason an Electron app can keep Chromium's sandbox inside a
+# Flatpak: it hands the sandbox over to Flatpak's, instead of the app having to
+# pass --no-sandbox and run without one.
+base: org.electronjs.Electron2.BaseApp
+base-version: '26.08'
+command: flowstate
+finish-args:
+  # Wayland when the session has it, X11 through the fallback otherwise.
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # Playback, and the microphone the booth recorder captures takes from.
+  - --socket=pulseaudio
+  - --device=dri
+  # Cloud sync talks to Supabase.
+  - --share=network
+  # Exports go wherever the save dialog points; these are the two folders the app
+  # suggests, and a Flatpak may not write outside what it is granted.
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+modules:
+  - name: flowstate
+    buildsystem: simple
+    build-commands:
+      # The whole packed app: the electron binary named flowstate-lyrics, its
+      # libraries, and resources/app.asar holding dist/ and electron/main.js.
+      - mkdir -p /app/flowstate
+      - cp -a . /app/flowstate
+      # Electron ships chrome-sandbox setuid, which an installed Flatpak cannot
+      # use. zypak makes it unnecessary, so drop the bit rather than leave a
+      # file the sandbox refuses.
+      - chmod -R a-s /app/flowstate
+    sources:
+      - type: dir
+        path: ../release/linux-unpacked
+
+  # The menu entry, the icon and the launcher, kept in their own module so the
+  # app directory can stay a single directory source.
+  - name: flowstate-launcher
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 flowstate.sh /app/bin/flowstate
+      - install -Dm644 com.flowstate.Flowstate.desktop /app/share/applications/com.flowstate.Flowstate.desktop
+      - install -Dm644 icon-512.png /app/share/icons/hicolor/512x512/apps/com.flowstate.Flowstate.png
+    sources:
+      - type: file
+        path: flowstate.sh
+      - type: file
+        path: com.flowstate.Flowstate.desktop
+      - type: file
+        path: ../public/icons/icon-512.png
