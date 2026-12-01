@@ -450,15 +450,32 @@ jobs:
 
       - name: Archive an unsigned IPA
         run: |
+          # Capacitor's Info.plist reads both numbers from these build settings, so
+          # passing them here is what makes the phone report the same version as
+          # package.json instead of the template's 1.0 / 1. The build number is the
+          # same fold Android uses, so both platforms move together.
+          version=$(node -p "require('./package.json').version")
+          code=$(node -p "const v=require('./package.json').version.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
+          echo "Building versionName=$version versionCode=$code"
           xcodebuild -project ios/App/App.xcodeproj -scheme App \
             -configuration Release -sdk iphoneos \
             -archivePath "$RUNNER_TEMP/Flowstate.xcarchive" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$code" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             archive
-          version=$(node -p "require('./package.json').version")
+          app="$RUNNER_TEMP/Flowstate.xcarchive/Products/Applications/App.app"
+          short=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Info.plist")
+          build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Info.plist")
+          echo "IPA Info.plist: CFBundleShortVersionString=$short CFBundleVersion=$build"
+          if [ "$short" != "$version" ]; then
+            echo "::error::The IPA reports $short, package.json says $version"; exit 1
+          fi
+          if [ "$build" != "$code" ]; then
+            echo "::error::The IPA build number is $build, expected $code"; exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/Payload"
-          cp -R "$RUNNER_TEMP/Flowstate.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/Payload/"
+          cp -R "$app" "$RUNNER_TEMP/Payload/"
           (cd "$RUNNER_TEMP" && ditto -c -k --sequesterRsrc --keepParent Payload "Flowstate-$version-unsigned.ipa")
           cp "$RUNNER_TEMP/Flowstate-$version-unsigned.ipa" .
 
