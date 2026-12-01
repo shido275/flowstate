@@ -89,14 +89,21 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      # With a code-signing certificate in WIN_CSC_LINK, electron-builder signs
-      # both the app and the installer; without one the build is unchanged and
-      # Windows keeps showing "Unknown publisher".
+      # With a code-signing certificate, electron-builder signs both the app and
+      # the installer; without one the build is unchanged and Windows keeps
+      # showing "Unknown publisher". The variables are exported only when the
+      # secret exists: an empty CSC_LINK reads as "sign with this", and fails.
       - name: Build the installer
+        shell: pwsh
         env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: npx electron-builder --win nsis --publish never
+          WIN_CERT: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if ($env:WIN_CERT) {
+            $env:WIN_CSC_LINK = $env:WIN_CERT
+            $env:WIN_CSC_KEY_PASSWORD = $env:WIN_CERT_PASSWORD
+          }
+          npx electron-builder --win nsis --publish never
 
       # SmartScreen only stops warning for a trusted signature, so say plainly
       # which of the two this build is instead of assuming.
@@ -330,13 +337,16 @@ jobs:
       # launch the bundle, and that needs the hardened runtime off.
       - name: Build the DMG
         env:
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          MAC_CERT: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [ -n "${CSC_LINK:-}" ]; then
+          # CSC_LINK is exported only when there really is a certificate: an
+          # empty value reads as "sign with this" and fails the import.
+          if [ -n "${MAC_CERT:-}" ]; then
+            export CSC_LINK="$MAC_CERT" CSC_KEY_PASSWORD="$MAC_CERT_PASSWORD"
             npx electron-builder --mac --publish never
           else
             echo "::warning::No MAC_CSC_LINK secret, so the DMG is ad-hoc signed and not notarised."
