@@ -9,7 +9,7 @@ import { getBeatBlob } from '../lib/storage'
  * producer's page, the video); a beat that was chosen as a file plays here, from
  * this browser's store, because it never travelled with the song.
  */
-export default function BeatBar({ song, onEdit }: { song: Song; onEdit: () => void }) {
+export default function BeatBar({ song, onEdit, onPlay }: { song: Song; onEdit: () => void; onPlay?: () => void }) {
   const beat = song.beat
   const file = beat?.provider === 'file' ? beat.file : undefined
   const link = beat && beat.provider !== 'file' ? beat.url : undefined
@@ -86,11 +86,13 @@ export default function BeatBar({ song, onEdit }: { song: Song; onEdit: () => vo
         <button
           className="beat-play"
           onClick={() => {
-            if (link) window.open(link, '_blank', 'noopener,noreferrer')
+            if (onPlay) onPlay()
+            else if (link) window.open(link, '_blank', 'noopener,noreferrer')
           }}
+          title={onPlay ? 'Play the beat here' : `Open the beat on ${beatProviderLabel(beat.provider)}`}
         >
           <span>{beatProviderLabel(beat.provider)}</span>
-          <ExternalLink size={12} />
+          {onPlay ? <Play size={12} /> : <ExternalLink size={12} />}
         </button>
       )}
       <span className="beat-sep">·</span>

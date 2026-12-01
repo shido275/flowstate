@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, BookOpen, Bot, Captions, Check, CloudOff, Flame, History as HistoryIcon, ImageOff,
-  ImagePlus, LayoutGrid, Maximize2, Minimize2, MonitorPlay, MoreHorizontal, Palette, Pause, Play,
-  Plus, Redo2, Share2, Settings as SettingsIcon, Undo2,
+  ImagePlus, LayoutGrid, Maximize2, Minimize2, MonitorPlay, MoreHorizontal, Music2, Palette, Pause,
+  Play, Plus, Redo2, Share2, Settings as SettingsIcon, Undo2, X,
 } from 'lucide-react'
 import type { Line, Section, SectionKind, Settings, Snippet, Song } from '../types'
 import { SECTION_LABELS, SECTION_OPTIONS, blankLine, blankSection, uid } from '../types'
@@ -14,6 +14,7 @@ import {
 } from '../lib/export'
 import { BeatEngine, tapBpm } from '../lib/audio'
 import { beatAddress, beatProviderLabel } from '../lib/beatSources'
+import { beatEmbed } from '../lib/beatPlayer'
 import { deleteTakeBlob, formatRelative, getBeatBlob } from '../lib/storage'
 import type { SongVersion } from '../lib/versions'
 import LineRow, { type WordTarget } from './LineRow'
@@ -83,6 +84,7 @@ export default function Editor({
   const [sectionMenu, setSectionMenu] = useState<string | null>(null)
   const [pendingSectionDelete, setPendingSectionDelete] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [beatOpen, setBeatOpen] = useState(false)
   const lineRefs = useRef(new Map<string, HTMLTextAreaElement>())
   const engineRef = useRef<BeatEngine | null>(null)
   const beatAudioRef = useRef<HTMLAudioElement | null>(null)
@@ -100,12 +102,14 @@ export default function Editor({
     beatUrlRef.current = null
   }
 
-  // Another song, another beat: let go of the file that was playing.
+  // Another song, another beat: let go of the file that was playing and close
+  // the linked beat's player.
   useEffect(() => {
     engineRef.current?.stop()
     releaseBeatAudio()
     setPlaying(false)
-  }, [beatFileId])
+    setBeatOpen(false)
+  }, [beatFileId, song.beat?.url])
 
   const allLines = useMemo(
     () => song.sections.flatMap((s) => s.lines.map((l) => l.text)),
@@ -419,9 +423,9 @@ export default function Editor({
     }
   }
 
-  // The dock plays whatever the song says it was written to: a file in place, a
-  // link in its own tab, and the synth only when there is no beat to follow —
-  // or when the beat file was never copied to this device.
+  // The dock plays whatever the song says it was written to: a file from this
+  // browser, a linked beat in an inline player, and the synth only when there is
+  // no beat to follow.
   const toggleBeat = () => {
     const beat = song.beat
     if (playing) {
@@ -430,9 +434,12 @@ export default function Editor({
       setPlaying(false)
       return
     }
-    const link = beatAddress(beat)
-    if (link) {
-      window.open(link, '_blank', 'noopener,noreferrer')
+    if (beatOpen) {
+      setBeatOpen(false)
+      return
+    }
+    if (beatEmbed(beat)) {
+      setBeatOpen(true)
       return
     }
     if (beat?.provider === 'file' && beat.file) {
@@ -480,6 +487,8 @@ export default function Editor({
   }
 
   const saveLabel = saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Save failed' : 'Saved'
+  const beatView = beatEmbed(song.beat)
+  const beatLink = beatAddress(song.beat)
 
   return (
     <div className={`editor page ${focusMode ? 'is-focus' : ''}`} style={{ ['--font-scale' as string]: settings.fontScale }}>
@@ -634,7 +643,7 @@ export default function Editor({
           </div>
         </div>
 
-        <BeatBar song={song} onEdit={() => setDetailsOpen(true)} />
+        <BeatBar song={song} onEdit={() => setDetailsOpen(true)} onPlay={() => setBeatOpen(true)} />
 
         <div className="rule-with-dot" aria-hidden><span /><i /><span /></div>
 
@@ -783,22 +792,53 @@ export default function Editor({
         </footer>
       </main>
 
+      {beatOpen && beatView && song.beat && (
+        <div className="beat-embed" role="dialog" aria-label="Beat player">
+          <div className="beat-embed-head">
+            <span>
+              <Music2 size={12} /> {beatProviderLabel(song.beat.provider)} beat
+            </span>
+            {beatLink && (
+              <a href={beatLink} target="_blank" rel="noopener noreferrer">Open page</a>
+            )}
+            <button onClick={() => setBeatOpen(false)} aria-label="Close beat player">
+              <X size={14} />
+            </button>
+          </div>
+          <iframe
+            key={beatView.src}
+            src={beatView.src}
+            title={`${beatProviderLabel(song.beat.provider)} beat`}
+            height={beatView.height}
+            allow="autoplay; encrypted-media; clipboard-write; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allowFullScreen
+          />
+          {beatView.framed && (
+            <p className="beat-embed-note">
+              Press play in the page above — {beatProviderLabel(song.beat.provider)} only gives its
+              own player to the producer who sells the beat.
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="dock">
         <button
-          className={`dock-beat ${playing ? 'is-on' : ''}`}
+          className={`dock-beat ${playing || beatOpen ? 'is-on' : ''}`}
           onClick={toggleBeat}
           title={
-            playing
+            playing || beatOpen
               ? 'Stop the beat'
               : song.beat
                 ? song.beat.provider === 'file'
                   ? 'Play the beat file'
-                  : `Open the beat on ${beatProviderLabel(song.beat.provider)}`
+                  : `Play the ${beatProviderLabel(song.beat.provider)} beat here`
                 : 'Play the synth beat'
           }
         >
-          {playing ? <Pause size={16} /> : <Play size={16} />}
-          <span>{playing ? 'Stop' : 'Beat'}</span>
+          {playing || beatOpen ? <Pause size={16} /> : <Play size={16} />}
+          <span>{playing || beatOpen ? 'Stop' : 'Beat'}</span>
         </button>
         <div className="dock-tempo">
           <BpmInput value={song.bpm} onChange={(bpm) => setTempo({ bpm })} />

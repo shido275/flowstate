@@ -9,7 +9,7 @@ import {
   primeMicrophone,
   type RecorderHandle,
 } from '../lib/audio'
-import { beatProviderLabel } from '../lib/beatSources'
+import { beatAddress } from '../lib/beatSources'
 import { deleteTakeBlob, deviceId, getBeatBlob, getTakeBlob, putTakeBlob } from '../lib/storage'
 import { IconButton, Sheet, Switch } from './ui'
 
@@ -78,6 +78,21 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
 
   const startRecording = async () => {
     if (recording || countdown !== null) return
+    // The popup has to be opened inside the click, before the microphone prompt
+    // and the count-in, or the browser treats it as an unsolicited window.
+    if (withBeat && song.beat && song.beat.provider !== 'file') {
+      const link = beatAddress(song.beat)
+      const opened = link ? window.open(link, '_blank') : null
+      if (opened) {
+        try {
+          opened.opener = null
+        } catch {
+          // Cross-origin opener already detached.
+        }
+      } else {
+        onNotify('Allow pop-ups to open the beat page while recording')
+      }
+    }
     const ready = await primeMicrophone()
     if (!ready) {
       onNotify('Microphone access is needed to record the song')
@@ -131,9 +146,8 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
       void audio.play().catch(() => onNotify('Could not play the beat file'))
       return
     }
-    onNotify(
-      `This beat is linked on ${beatProviderLabel(beat.provider)} — add its audio as a file to record over it`,
-    )
+    // A linked beat was opened in its own tab when recording started, before the
+    // count-in, so there is nothing to play here.
   }
 
   const beginRecording = async () => {
@@ -257,7 +271,10 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
           <label className="record-toggle">
             <div>
               <span>Play the beat</span>
-              <p>Your song’s beat when it has one, the synth only when it doesn’t. Wear headphones so the mic stays clean.</p>
+              <p>
+                A linked beat opens in its own tab before the count-in; an uploaded one plays here.
+                Wear headphones so the mic stays clean.
+              </p>
             </div>
             <Switch checked={withBeat} onChange={setWithBeat} label="Play the beat while recording" />
           </label>
