@@ -4,10 +4,10 @@ import {
   Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
 } from 'lucide-react'
 import type { Settings, Song, Genre } from '../types'
-import { GENRE_OPTIONS, lineCount, todayKey } from '../types'
+import { GENRE_LABELS, GENRE_OPTIONS, lineCount, todayKey } from '../types'
 import { formatRelative, greeting } from '../lib/storage'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
-import { BpmInput, IconButton, Segmented, Sheet, WaveMark } from './ui'
+import { BpmInput, IconButton, Sheet, WaveMark } from './ui'
 import { SongArt } from './SongArt'
 import SettingsSheet from './SettingsSheet'
 import CloudSheet from './CloudSheet'
@@ -26,6 +26,7 @@ interface Props {
   onOpenSong: (id: string) => void
   onRenameSong: (id: string, title: string) => void
   onMoveSong: (id: string, folder: string) => void
+  onCreateFolder: (name: string) => void
   onDeleteSong: (id: string) => void
   onRestoreSong: (id: string) => void
   onPurgeSong: (id: string) => void
@@ -51,7 +52,7 @@ const snippetOf = (song: Song) => {
 export default function Home(props: Props) {
   const {
     songs, folders, settings, lexicon, streak, streakDays, resolvedTheme, onCreateSong, onOpenSong,
-    onRenameSong, onMoveSong, onDeleteSong, onRestoreSong, onPurgeSong,
+    onRenameSong, onMoveSong, onCreateFolder, onDeleteSong, onRestoreSong, onPurgeSong,
     onDuplicateSong, onUpdateSettings, onUpdateLexicon, onImportBackup, onExportBackup,
     onDeleteAllSongs, onNotify, onToggleTheme, cloud,
   } = props
@@ -66,6 +67,8 @@ export default function Home(props: Props) {
   const [renameValue, setRenameValue] = useState('')
   const [pendingPurge, setPendingPurge] = useState<string | null>(null)
   const [cloudOpen, setCloudOpen] = useState(false)
+  const [groupOpen, setGroupOpen] = useState(false)
+  const [groupName, setGroupName] = useState('')
   const importRef = useRef<HTMLInputElement>(null)
 
   // A reset link signs you in; ask for the new password instead of leaving you
@@ -106,6 +109,17 @@ export default function Home(props: Props) {
     setRenameId(song.id)
     setRenameValue(song.title)
     setMenuId(null)
+  }
+
+  // Creating a group also selects it: an empty folder is the next thing you fill,
+  // so landing straight in it saves a second tap.
+  const createGroup = () => {
+    const name = groupName.trim()
+    if (!name) return
+    onCreateFolder(name)
+    setGroupName('')
+    setGroupOpen(false)
+    setFilter(name)
   }
 
   const cloudLabel =
@@ -221,20 +235,36 @@ export default function Home(props: Props) {
               </select>
             </label>
           </div>
-          <div className="folder-row">
-            <button className={`chip ${filter === 'all' ? 'is-on' : ''}`} onClick={() => setFilter('all')}>
-              All
-            </button>
-            {folders.map((f) => (
-              <button key={f} className={`chip ${filter === f ? 'is-on' : ''}`} onClick={() => setFilter(f)}>
-                <Folder size={12} /> {f}
+          <div className="group-strip">
+            <div className="group-strip-head">
+              <span className="eyebrow">Groups · albums, EPs &amp; singles</span>
+              <button className="ghost-btn sm" onClick={() => setGroupOpen(true)}>
+                <Plus size={13} /> New album or EP
               </button>
-            ))}
-            {deleted.length > 0 && (
-              <button className={`chip trash-chip ${filter === 'trash' ? 'is-on' : ''}`} onClick={() => setFilter('trash')}>
-                <Trash2 size={12} /> Trash · {deleted.length}
+            </div>
+            <div className="folder-row">
+              <button className={`chip ${filter === 'all' ? 'is-on' : ''}`} onClick={() => setFilter('all')}>
+                All <span className="chip-count">{active.length}</span>
               </button>
-            )}
+              {folders.map((f) => {
+                const count = active.filter((s) => s.folder === f).length
+                return (
+                  <button
+                    key={f}
+                    className={`chip folder-chip ${filter === f ? 'is-on' : ''}`}
+                    onClick={() => setFilter(f)}
+                    title={`${f} · ${count} song${count === 1 ? '' : 's'}`}
+                  >
+                    <Folder size={12} /> {f} <span className="chip-count">{count}</span>
+                  </button>
+                )
+              })}
+              {deleted.length > 0 && (
+                <button className={`chip trash-chip ${filter === 'trash' ? 'is-on' : ''}`} onClick={() => setFilter('trash')}>
+                  <Trash2 size={12} /> Trash · {deleted.length}
+                </button>
+              )}
+            </div>
           </div>
         </>
       )}
@@ -277,7 +307,10 @@ export default function Home(props: Props) {
           ) : (
             <div className="empty-library">
               <h2>Nothing here</h2>
-              <p>This folder is empty.</p>
+              <p>
+                No songs in this group yet. Open a song and use its menu to move it into this
+                album, EP or single, or pick the group when you start a new one.
+              </p>
             </div>
           )}
         </div>
@@ -369,6 +402,36 @@ export default function Home(props: Props) {
       <button className="fab" onClick={() => setCreateOpen(true)}>
         <Plus size={20} /> Create
       </button>
+
+      <Sheet open={groupOpen} onClose={() => setGroupOpen(false)} className="dialog-sm" label="New album or EP">
+        <div className="dialog">
+          <div className="dialog-heading">
+            <div>
+              <span className="eyebrow">Group</span>
+              <h2>New album or EP</h2>
+            </div>
+            <IconButton onClick={() => setGroupOpen(false)} aria-label="Close"><X size={17} /></IconButton>
+          </div>
+          <p className="tool-note">
+            A group is a folder for the songs that belong to one record. Songs moved into it are
+            listed together here, and the group name is what you see on their cards.
+          </p>
+          <input
+            autoFocus
+            className="text-input"
+            placeholder="e.g. Midnight Tapes"
+            value={groupName}
+            onChange={(e) => setGroupName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') createGroup() }}
+          />
+          <div className="dialog-actions">
+            <button className="ghost-btn" onClick={() => setGroupOpen(false)}>Cancel</button>
+            <button className="primary-btn" disabled={!groupName.trim()} onClick={createGroup}>
+              <Plus size={16} /> Create group
+            </button>
+          </div>
+        </div>
+      </Sheet>
 
       <CreateSongDialog
         open={createOpen}
@@ -482,13 +545,13 @@ function CreateSongDialog({
 }) {
   const [title, setTitle] = useState('')
   const [folder, setFolder] = useState('Drafts')
-  const [genre, setGenre] = useState<Genre>('trap')
+  const [genre, setGenre] = useState<Genre>('hiphop')
   const [bpm, setBpm] = useState(defaultBpm)
 
   const submit = () => {
     onCreate({ title: title.trim() || 'Untitled song', folder: folder.trim() || 'Drafts', genre, bpm })
     setTitle('')
-    setGenre('trap')
+    setGenre('hiphop')
     setFolder('Drafts')
   }
 
@@ -510,18 +573,20 @@ function CreateSongDialog({
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && submit()}
         />
-        <div className="field">
+        <label className="field">
           <span className="field-label">Genre</span>
-          <Segmented
+          <select
+            className="select"
             value={genre}
-            onChange={setGenre}
-            options={GENRE_OPTIONS.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
-            ariaLabel="Song genre"
-          />
-        </div>
+            onChange={(e) => setGenre(e.target.value as Genre)}
+            aria-label="Song genre"
+          >
+            {GENRE_OPTIONS.map((g) => <option key={g} value={g}>{GENRE_LABELS[g]}</option>)}
+          </select>
+        </label>
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Folder</span>
+            <span className="field-label">Group</span>
             <input
               className="text-input"
               list="home-folders"

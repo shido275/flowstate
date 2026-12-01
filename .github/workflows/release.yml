@@ -126,7 +126,7 @@ jobs:
             release/SHA256SUMS.txt
           generate_release_notes: true
 
-  # A sideloadable debug APK, so nobody has to install the Android SDK to try the
+  # A sideloadable signed APK, so nobody has to install the Android SDK to try the
   # app on a phone. It waits on `windows` on purpose: that job creates the GitHub
   # release, and this one appends to it. Running both at once makes them race to
   # create the same tag, which fails with "already_exists".
@@ -170,7 +170,25 @@ jobs:
       # Android only accepts an upgrade over a higher-versionCode APK, so the tag's
       # version is stamped in from package.json rather than left at build.gradle's
       # scaffold value. semver folded into an integer: major*10000+minor*100+patch.
-      - name: Build the debug APK
+      # A debug-signed APK installs, but it is a development build: that is the
+      # signal Android and Play Protect push back on. The release variant is signed
+      # with the project's own key, which lives only in the repository secrets and
+      # is written to the runner's temp dir for the length of this job.
+      - name: Unpack the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set, so the APK would be unsigned."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/flowstate-release.p12"
+
+      - name: Build the signed APK
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           version=$(node -p "require('./package.json').version")
           code=$(node -e "
@@ -181,14 +199,18 @@ jobs:
             console.log(major * 10000 + minor * 100 + patch);
           ")
           echo "Building versionName=$version versionCode=$code"
-          cd android && chmod +x gradlew && ./gradlew assembleDebug "-PversionName=$version" "-PversionCode=$code" --no-daemon
+          cd android && chmod +x gradlew && ./gradlew assembleRelease \
+            "-PversionName=$version" "-PversionCode=$code" \
+            "-PstoreFile=$RUNNER_TEMP/flowstate-release.p12" \
+            "-PstorePassword=$STORE_PASSWORD" "-PkeyAlias=$KEY_ALIAS" "-PkeyPassword=$KEY_PASSWORD" \
+            --no-daemon
 
       # A wrong versionCode only shows up as "app not installed" on a phone, so
       # fail here instead of shipping it.
       - name: Check the APK carries that version
         run: |
           version=$(node -p "require('./package.json').version")
-          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          apk=android/app/build/outputs/apk/release/app-release.apk
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           code=$(node -p "const v=require('./package.json').version.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
           "$aapt2" dump badging "$apk" | grep '^package:'
@@ -197,15 +219,27 @@ jobs:
           "$aapt2" dump badging "$apk" | grep -q "versionCode='$code'" || {
             echo "::error::APK versionCode was not stamped from package.json ($code)"; exit 1; }
 
+      # Play Protect and Android both care about this, and a phone is a bad place
+      # to find out: the APK must carry the project's certificate, not the debug one.
+      - name: Check the APK is signed as a release build
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs "$apk" | grep -i 'Signer #1 certificate DN'
+          if "$aapt2" dump badging "$apk" | grep -q 'application-debuggable'; then
+            echo "::error::APK is flagged debuggable, which is what Play Protect blocks"; exit 1
+          fi
+
       - name: Name the APK after the version
         run: |
           version=$(node -p "require('./package.json').version")
-          cp android/app/build/outputs/apk/debug/app-debug.apk "Flowstate-$version-debug.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "Flowstate-$version.apk"
 
       - uses: actions/upload-artifact@v7
         with:
           name: android-apk
-          path: Flowstate-*-debug.apk
+          path: Flowstate-*.apk
           if-no-files-found: error
 
       # SHA256SUMS.txt already lists the Windows installer, because the windows job
@@ -219,7 +253,7 @@ jobs:
             --pattern SHA256SUMS.txt --clobber -D .
           # Re-running the same tag downloads the file this step already updated,
           # so drop a previous APK line before appending instead of listing it twice.
-          grep -v '  Flowstate-.*-debug\.apk$' SHA256SUMS.txt > SHA256SUMS.tmp || true
+          grep -v '  Flowstate-.*\.apk$' SHA256SUMS.txt > SHA256SUMS.tmp || true
           mv SHA256SUMS.tmp SHA256SUMS.txt
           sha256sum Flowstate-*-debug.apk >> SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -234,7 +268,7 @@ jobs:
           # leaving the release with the installer-only copy.
           overwrite_files: true
           files: |
-            Flowstate-*-debug.apk
+            Flowstate-*.apk
             SHA256SUMS.txt
 
   # A universal macOS build, so one DMG installs on Intel and Apple Silicon. It

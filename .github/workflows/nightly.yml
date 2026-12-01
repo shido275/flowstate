@@ -1,8 +1,8 @@
 name: Nightly APK
 
-# The rolling prerelease: every push to main rebuilds the debug APK from that
-# commit and replaces the one attached to the `nightly` release, so the download
-# link never changes. Versioned releases stay in release.yml and are untouched.
+# The rolling prerelease: every push to main rebuilds the APK from that commit and
+# replaces the one attached to the `nightly` release, so the download link never
+# changes. Versioned releases stay in release.yml and are untouched.
 on:
   push:
     branches: [main]
@@ -52,12 +52,29 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
       - run: npx cap sync android
 
+      # A debug-signed APK is a development build, and that is exactly what Play
+      # Protect complains about on a phone. The nightly is signed with the same
+      # project key as a release, unpacked from the repository secrets for this job.
+      - name: Unpack the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set, so the APK would be unsigned."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/flowstate-release.p12"
+
       # versionName carries the commit so an installed nightly is easy to tell
       # apart from a release. versionCode stays the package.json fold, which lets
       # the nightly install over the release it follows and the next release
       # install over the nightly.
       - name: Build the nightly APK
         id: build
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           version=$(node -p "require('./package.json').version")
           nightly="$version-nightly.$(git rev-parse --short HEAD)"
@@ -70,21 +87,30 @@ jobs:
           ")
           echo "version=$nightly" >> "$GITHUB_OUTPUT"
           echo "Building versionName=$nightly versionCode=$code"
-          cd android && chmod +x gradlew && ./gradlew assembleDebug "-PversionName=$nightly" "-PversionCode=$code" --no-daemon
+          cd android && chmod +x gradlew && ./gradlew assembleRelease \
+            "-PversionName=$nightly" "-PversionCode=$code" \
+            "-PstoreFile=$RUNNER_TEMP/flowstate-release.p12" \
+            "-PstorePassword=$STORE_PASSWORD" "-PkeyAlias=$KEY_ALIAS" "-PkeyPassword=$KEY_PASSWORD" \
+            --no-daemon
 
       # A wrong versionName only shows up on a phone, so fail here instead.
-      - name: Check the APK carries that version
+      - name: Check the APK carries that version and the release signature
         run: |
-          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          apk=android/app/build/outputs/apk/release/app-release.apk
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$aapt2" dump badging "$apk" | grep '^package:'
           "$aapt2" dump badging "$apk" | grep -q "versionName='${{ steps.build.outputs.version }}'" || {
             echo "::error::APK versionName does not match ${{ steps.build.outputs.version }}"; exit 1; }
+          "$apksigner" verify --print-certs "$apk" | grep -i 'Signer #1 certificate DN'
+          if "$aapt2" dump badging "$apk" | grep -q 'application-debuggable'; then
+            echo "::error::APK is flagged debuggable, which is what Play Protect blocks"; exit 1
+          fi
 
       # A fixed filename is what makes this a rolling build: overwriting it leaves
       # the release with exactly one APK instead of a pile of past nightlies.
       - name: Name the APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Flowstate-nightly.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk Flowstate-nightly.apk
 
       # One prerelease for all nightlies, not one per commit: the `nightly` tag
       # and the asset name never change, so a bookmarked link keeps working. The
@@ -97,7 +123,9 @@ jobs:
           overwrite_files: true
           files: Flowstate-nightly.apk
           body: |
-            Rolling debug APK of `main`, rebuilt and replaced on every push.
+            Rolling APK of `main`, rebuilt and replaced on every push. Signed with the
+            project's release key, so it installs as a normal build rather than a
+            debug one.
 
             - Version: `${{ steps.build.outputs.version }}`
             - Commit: [${{ github.sha }}](/${{ github.repository }}/commit/${{ github.sha }})
@@ -105,5 +133,6 @@ jobs:
 
             This is a prerelease: the code is whatever landed on `main` most
             recently and has not been through a release build. Install it after
-            allowing installs from unknown sources; it is debug-signed, like the
-            APK a release attaches.
+            allowing installs from unknown sources. Google Play Protect still warns
+            about anything that was not installed from Play; publishing to Play is
+            the only way around that.

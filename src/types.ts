@@ -1,5 +1,22 @@
 export type SectionKind = 'intro' | 'verse' | 'pre' | 'hook' | 'bridge' | 'outro'
-export type Genre = 'trap' | 'drill' | 'lyrical' | 'melodic'
+/**
+ * What the song is, not how the page moves: trap, drill and a sung hook are
+ * styles the beat and the co-writer cover, so the genre chip names a real
+ * genre instead of repeating them.
+ */
+export type Genre =
+  | 'hiphop'
+  | 'rnb'
+  | 'pop'
+  | 'rock'
+  | 'country'
+  | 'soul'
+  | 'jazz'
+  | 'folk'
+  | 'electronic'
+  | 'latin'
+  | 'afrobeats'
+  | 'alternative'
 export type RhymeMode = 'off' | 'strict' | 'rap' | 'loose'
 export type BeatStyle = 'trap' | 'drill' | 'boom' | 'lofi'
 export type Theme = 'light' | 'dark' | 'system'
@@ -122,10 +139,18 @@ export const SECTION_LABELS: Record<SectionKind, string> = {
 }
 
 export const GENRE_LABELS: Record<Genre, string> = {
-  trap: 'Trap',
-  drill: 'Drill',
-  lyrical: 'Lyrical',
-  melodic: 'Melodic',
+  hiphop: 'Hip-Hop',
+  rnb: 'R&B',
+  pop: 'Pop',
+  rock: 'Rock',
+  country: 'Country',
+  soul: 'Soul',
+  jazz: 'Jazz',
+  folk: 'Folk',
+  electronic: 'Electronic',
+  latin: 'Latin',
+  afrobeats: 'Afrobeats',
+  alternative: 'Alternative',
 }
 
 export const SECTION_OPTIONS = Object.keys(SECTION_LABELS) as SectionKind[]
@@ -177,7 +202,7 @@ export function newSong(opts: Partial<Song> = {}): Song {
     sections: [blankSection('verse', 'Verse 1'), blankSection('hook', 'Hook')],
     takes: [],
     folder: 'Drafts',
-    genre: 'trap',
+    genre: 'hiphop',
     bpm: 90,
     beatStyle: 'trap',
     topic: '',

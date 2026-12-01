@@ -17,7 +17,7 @@ const song = (id: string, updatedAt: number, extra: Partial<Song> = {}): Song =>
   sections: [],
   takes: [],
   folder: 'Drafts',
-  genre: 'trap',
+  genre: 'hiphop',
   bpm: 90,
   beatStyle: 'trap',
   topic: '',
@@ -119,7 +119,7 @@ describe('mergeSongs', () => {
     const legacy: Record<string, unknown> = { ...song('a', 900), vibe: 'drill' }
     delete legacy.genre
     const plan = mergeSongs([], [row(legacy as unknown as Song)])
-    expect(plan.songs[0].genre).toBe('drill')
+    expect(plan.songs[0].genre).toBe('hiphop')
     expect('vibe' in (plan.songs[0] as object)).toBe(false)
   })
 

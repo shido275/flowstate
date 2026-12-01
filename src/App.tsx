@@ -368,6 +368,19 @@ export default function App() {
     [notify],
   )
 
+  /** A group is a folder: creating one only adds the name until a song joins it. */
+  const createFolder = useCallback(
+    (name: string) => {
+      const clean = name.trim()
+      if (!clean) return
+      setState((prev) =>
+        prev.folders.includes(clean) ? prev : { ...prev, folders: [...prev.folders, clean] },
+      )
+      notify(`${clean} group ready`)
+    },
+    [notify],
+  )
+
   const deleteSong = useCallback(
     (id: string) => {
       mutateSong(id, (s) => ({ ...s, deletedAt: Date.now() }))
@@ -688,6 +701,7 @@ export default function App() {
           onCreateSong={createSong}
           onOpenSong={(id) => navigate({ name: 'song', id })}
           onRenameSong={(id, title) => mutateSong(id, (s) => ({ ...s, title }))}
+          onCreateFolder={createFolder}
           onMoveSong={(id, folder) =>
             setState((prev) => ({
               ...prev,

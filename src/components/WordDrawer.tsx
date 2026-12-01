@@ -4,7 +4,7 @@ import type { Genre } from '../types'
 import {
   analyzeWord, endWord, findRhymes, lineSyllables, sameSyllableWords,
 } from '../lib/engine'
-import { SWAPS, MULTI_PHRASES, GENRE_SWAPS } from '../lib/wordbank'
+import { SWAPS, MULTI_PHRASES, genreSwaps } from '../lib/wordbank'
 import { IconButton, Segmented, Sheet } from './ui'
 import type { WordTarget } from './LineRow'
 
@@ -28,7 +28,7 @@ export default function WordDrawer({ target, genre, onClose, onApply }: Props) {
   const swaps = useMemo(() => {
     if (!target) return []
     const direct = SWAPS[target.word.toLowerCase()] ?? []
-    const genreWords = GENRE_SWAPS[genre] ?? []
+    const genreWords = genreSwaps(genre)
     return Array.from(new Set([...direct, ...genreWords])).slice(0, 36)
   }, [target?.word, genre])
 

@@ -4,7 +4,7 @@ import {
   Lightbulb, List, Plus, RefreshCw, Search, Sparkles, Timer, Trash2, Wand2, X,
 } from 'lucide-react'
 import type { Section, SectionKind, Snippet, Song, Genre } from '../types'
-import { SECTION_LABELS, SECTION_OPTIONS, GENRE_OPTIONS, blankLine, blankSection } from '../types'
+import { SECTION_LABELS, SECTION_OPTIONS, GENRE_LABELS, GENRE_OPTIONS, blankLine, blankSection } from '../types'
 import {
   analyzePastedText, coachSong, coWrite, generateIdea, gameCheck, rateSong,
   type CowriteKind,
@@ -387,13 +387,13 @@ function CowriteTool({
     <div className="tool-pane">
       <p className="tool-lead">
         A local, offline spark engine. It rhymes against the pronunciation dictionary and your
-        {pickedGenre === 'lyrical' ? ' lyrical' : ` ${pickedGenre}`} genre; you decide what stays.
+        {GENRE_LABELS[pickedGenre]} word kit; you decide what stays.
       </p>
       <div className="cowrite-controls">
         <label className="field">
           <span className="field-label">Genre</span>
           <select className="select" value={pickedGenre} onChange={(e) => setPickedGenre(e.target.value as Genre)}>
-            {GENRE_OPTIONS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
+            {GENRE_OPTIONS.map((x) => <option key={x} value={x}>{GENRE_LABELS[x]}</option>)}
           </select>
         </label>
         <label className="field">

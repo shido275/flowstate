@@ -99,6 +99,6 @@ describe('song exports', () => {
       ],
     }
     const state = readBackup(JSON.stringify(backup)).state
-    expect(state.songs[0].genre).toBe('drill')
+    expect(state.songs[0].genre).toBe('hiphop')
   })
 })

@@ -61,12 +61,33 @@ function numberMap(input: unknown): Record<string, number> {
  * Every song that reaches the state or the merge goes through here, so a stored
  * library migrates in place without a separate pass over localStorage.
  */
+/**
+ * Genres that were removed from the picker once real genres arrived. A stored
+ * song keeps its meaning: trap and drill were both hip-hop records, and the two
+ * writing styles fold into the nearest genre rather than resetting to a default.
+ */
+const RETIRED_GENRES: Record<string, Genre> = {
+  trap: 'hiphop',
+  drill: 'hiphop',
+  lyrical: 'hiphop',
+  melodic: 'rnb',
+}
+
+/**
+ * A genre this version knows, a retired one folded forward, or null. Both keys
+ * of a song go through here: `genre` is current and `vibe` is the pre-rename one.
+ */
+function readGenre(candidate: unknown): Genre | null {
+  if (typeof candidate !== 'string') return null
+  if (GENRE_OPTIONS.includes(candidate as Genre)) return candidate as Genre
+  return RETIRED_GENRES[candidate] ?? null
+}
+
 export function normalizeSong(song: Song): Song {
   const legacy = song as Song & { vibe?: unknown }
-  const isGenre = (candidate: unknown): candidate is Genre => GENRE_OPTIONS.includes(candidate as Genre)
   // A half-written doc can carry an unusable `genre` (`''`, null) next to a
   // usable `vibe`; only fall back to the default when neither one is a genre.
-  const genre: Genre = isGenre(legacy.genre) ? legacy.genre : isGenre(legacy.vibe) ? legacy.vibe : 'trap'
+  const genre: Genre = readGenre(legacy.genre) ?? readGenre(legacy.vibe) ?? 'hiphop'
   const text = (value: unknown): string | undefined =>
     typeof value === 'string' && value.trim() ? value : undefined
   const cover = song.cover

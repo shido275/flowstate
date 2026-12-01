@@ -20,8 +20,8 @@ import {
   SONG_IDEA_MOVES,
   STOPWORDS,
   SWAPS,
-  GENRES,
-  GENRE_SWAPS,
+  genreKit,
+  genreSwaps,
 } from './wordbank'
 
 export interface SchemeRow {
@@ -369,7 +369,7 @@ export function coWrite(
   previousLines: string[],
   currentLine = '',
 ): string[] {
-  const kit = GENRES[genre] ?? GENRES.trap
+  const kit = genreKit(genre)
   const target = [...previousLines].reverse().find((l) => l.trim()) ?? ''
   const targetWord = target ? endWord(target) : ''
   const rhymeWords = targetWord
@@ -405,7 +405,7 @@ export function coWrite(
 export function rewriteLine(line: string, genre: Genre): string[] {
   const clean = line.trim()
   if (!clean) return []
-  const genreWords = GENRE_SWAPS[genre] ?? []
+  const genreWords = genreSwaps(genre)
   const variants: string[] = []
 
   // 1. Strip filler and tighten spacing.

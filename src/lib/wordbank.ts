@@ -1,3 +1,5 @@
+import type { Genre } from '../types'
+
 export const STOPWORDS = new Set(
   `the a an and or but if then than that this these those i you he she it we they me him her us them my your his its our their
   is am are was were be been being do does did doing have has had having will would can could should may might must not no
@@ -252,6 +254,36 @@ export const GENRES: Record<string, GenreKit> = {
     ],
   },
 }
+
+/**
+ * The genre list names what the song is; the kits above name how it moves on the
+ * page. Most genres share a kit — folk and rock both want the lyrical one — so
+ * the chip people pick never has to line up one-to-one with an engine preset,
+ * and the kits keep working for every genre without twelve copies of them.
+ */
+export const GENRE_KITS: Record<Genre, 'trap' | 'drill' | 'lyrical' | 'melodic'> = {
+  hiphop: 'trap',
+  rnb: 'melodic',
+  pop: 'melodic',
+  rock: 'lyrical',
+  country: 'lyrical',
+  soul: 'melodic',
+  jazz: 'lyrical',
+  folk: 'lyrical',
+  electronic: 'drill',
+  latin: 'trap',
+  afrobeats: 'trap',
+  alternative: 'lyrical',
+}
+
+const kitFor = (genre: Genre) => GENRES[GENRE_KITS[genre] ?? 'trap'] ?? GENRES.trap
+
+/** The co-writer kit a genre writes from. */
+export const genreKit = (genre: Genre) => kitFor(genre)
+
+/** The genre-flavoured swaps that go with it. */
+export const genreSwaps = (genre: Genre): string[] =>
+  GENRE_SWAPS[GENRE_KITS[genre] ?? 'trap'] ?? []
 
 export interface Topic {
   topic: string

@@ -10,6 +10,19 @@ def pkgParts = pkgVersion.tokenize('.').collect { it.toInteger() }
 def apkVersionCode = (project.findProperty('versionCode') ?: (pkgParts[0] * 10000 + pkgParts[1] * 100 + pkgParts[2])).toString().toInteger()
 def apkVersionName = (project.findProperty('versionName') ?: pkgVersion).toString()
 
+// Release APKs are signed with the project's own key when CI supplies one: Gradle
+// properties from the release and nightly workflows, or the same names in the
+// environment for a local build. A debug-signed APK is what Android and Play
+// Protect treat as a development build, so the shipped APKs use this key. With no
+// key present the release variant stays unsigned, which is why `npm run android:apk`
+// keeps assembling the debug one for local work.
+def signingStore = project.findProperty('storeFile') ?: System.getenv('ANDROID_KEYSTORE_FILE')
+def signingStorePassword = project.findProperty('storePassword') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def signingAlias = project.findProperty('keyAlias') ?: System.getenv('ANDROID_KEY_ALIAS')
+def signingKeyPassword = project.findProperty('keyPassword') ?: System.getenv('ANDROID_KEY_PASSWORD')
+def signingStoreType = project.findProperty('storeType') ?: System.getenv('ANDROID_KEYSTORE_TYPE') ?: 'PKCS12'
+def hasSigningKey = signingStore && signingStorePassword && signingAlias
+
 android {
     namespace = "com.flowstate.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -26,10 +39,23 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasSigningKey) {
+                storeFile file(signingStore)
+                storePassword signingStorePassword
+                keyAlias signingAlias
+                keyPassword signingKeyPassword ?: signingStorePassword
+                storeType signingStoreType
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // Signing is opt-in so a checkout without the key still configures.
+            if (hasSigningKey) signingConfig signingConfigs.release
         }
     }
 }
