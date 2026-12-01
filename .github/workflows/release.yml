@@ -293,12 +293,18 @@ jobs:
   # one downloads what the previous job uploaded before adding its own line.
   macos:
     needs: android
-    # Runs for a release, a manual run, and every push to main: the DMG carries
-    # the same renderer build as the website, so a source change has to rebuild
-    # it, not only a change to the shell around it. A failed APK job skips it,
-    # because a broken commit should not publish installers.
+    # A release and a manual run get the macOS runner; a push to main does not.
+    # The repository has one macOS runner, so a branch build that started at the
+    # same moment as a tag could sit in the queue ahead of it, and the tag's job
+    # was then cancelled before it ever started — which took `linux` with it, so
+    # the release shipped with no DMG, AppImage or .deb and needed a re-run.
+    # The DMG still carries every renderer change, because it is built from the
+    # tagged commit that publishes it; the branch build keeps the Windows,
+    # Linux and Android artifacts. A failed APK job skips it, because a broken
+    # commit should not publish installers.
     if: >-
-      always() && (needs.android.result == 'success' || needs.android.result == 'skipped')
+      always() && (needs.android.result == 'success' || needs.android.result == 'skipped') &&
+      (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -372,16 +378,19 @@ jobs:
             SHA256SUMS.txt
 
   # Linux ships as an AppImage and a .deb, both built from the same dist/ as the
-  # website. It waits on `macos` because every job appends to the same
-  # SHA256SUMS.txt before the next one downloads it.
+  # website. On a release it waits on `macos`, because every job appends to the
+  # same SHA256SUMS.txt before the next one downloads it; on a push to main there
+  # is no macOS job to wait for, so it builds straight from the APK job and its
+  # packages stay in the run's artifacts.
   linux:
-    needs: macos
-    # A cancelled macOS job means no runner was ever handed to it — the case this
-    # repository keeps hitting — not that the code is broken, so Linux still
-    # builds. A genuine macOS failure keeps it from publishing a partial set.
+    needs: [android, macos]
+    # A cancelled macOS job means no runner was ever handed to it, not that the
+    # code is broken, so the Linux packages still build. A genuine macOS failure
+    # keeps a release from publishing a partial set.
     if: >-
-      always() && (needs.macos.result == 'success' || needs.macos.result == 'skipped' ||
-      needs.macos.result == 'cancelled')
+      always() && needs.android.result == 'success' &&
+      (needs.macos.result == 'success' || needs.macos.result == 'cancelled' ||
+      (needs.macos.result == 'skipped' && github.ref_type != 'tag'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
