@@ -121,19 +121,6 @@ jobs:
           echo "name=Flowstate-Nightly-$commit.apk" >> "$GITHUB_OUTPUT"
           cp android/app/build/outputs/apk/release/app-release.apk "Flowstate-Nightly-$commit.apk"
 
-      # The name moves with every commit, so the old one is dropped: the
-      # prerelease carries exactly one APK, the newest push.
-      - name: Drop the previous nightly APK
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release view nightly --json assets --jq '.assets[].name' 2>/dev/null \
-            | grep -E '^Flowstate-[Nn]ightly.*\.apk$' \
-            | while read -r asset; do
-                echo "removing $asset"
-                gh release delete-asset nightly "$asset" --yes || true
-              done
-
       # One prerelease for all nightlies, not one per commit: the `nightly` tag
       # stays put so a bookmarked link keeps working, and only the APK inside it
       # changes. The prerelease flag keeps it out of "Latest", which belongs to
@@ -160,3 +147,18 @@ jobs:
             allowing installs from unknown sources. Google Play Protect still warns
             about anything that was not installed from Play; publishing to Play is
             the only way around that.
+
+      # Only after the upload has succeeded is the previous APK dropped: pruning
+      # first would leave the prerelease empty if the upload then failed. The name
+      # moves with every commit, so this keeps exactly one APK, the newest push.
+      - name: Drop the older nightly APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view nightly --json assets --jq '.assets[].name' 2>/dev/null \
+            | grep -E '^Flowstate-[Nn]ightly.*\.apk$' \
+            | grep -vx "${{ steps.asset.outputs.name }}" \
+            | while read -r asset; do
+                echo "removing $asset"
+                gh release delete-asset nightly "$asset" --yes || true
+              done
