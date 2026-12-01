@@ -1,0 +1,109 @@
+name: Nightly APK
+
+# The rolling prerelease: every push to main rebuilds the debug APK from that
+# commit and replaces the one attached to the `nightly` release, so the download
+# link never changes. Versioned releases stay in release.yml and are untouched.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A newer commit makes the nightly being assembled obsolete, so cancel it: only
+# the tip of main is worth publishing and that runner minute would be wasted.
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # AGP 8.13 needs a modern JDK; Capacitor 8 targets 21.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      # No android-actions/setup-android here: it always runs `sdkmanager tools`
+      # first, and that package no longer exists in the SDK repo, so the step dies
+      # with "Failed to find package 'tools'" before anything else runs. The
+      # ubuntu-latest image already ships the SDK; it only needs these packages.
+      - name: Install the SDK platform the project compiles against
+        run: |
+          SDKMANAGER=$(command -v sdkmanager || ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+          echo "sdk.dir=$ANDROID_HOME" >> android/local.properties
+
+      - run: npm ci
+      # Sync is build-time configuration, exactly as in the other builds: without
+      # these variables the nightly is local-only rather than broken.
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - run: npx cap sync android
+
+      # versionName carries the commit so an installed nightly is easy to tell
+      # apart from a release. versionCode stays the package.json fold, which lets
+      # the nightly install over the release it follows and the next release
+      # install over the nightly.
+      - name: Build the nightly APK
+        id: build
+        run: |
+          version=$(node -p "require('./package.json').version")
+          nightly="$version-nightly.$(git rev-parse --short HEAD)"
+          code=$(node -e "
+            const [major, minor, patch] = require('./package.json').version.split('.').map(Number);
+            if (![major, minor, patch].every(Number.isInteger)) {
+              throw new Error('package.json version is not semver: ' + require('./package.json').version);
+            }
+            console.log(major * 10000 + minor * 100 + patch);
+          ")
+          echo "version=$nightly" >> "$GITHUB_OUTPUT"
+          echo "Building versionName=$nightly versionCode=$code"
+          cd android && chmod +x gradlew && ./gradlew assembleDebug "-PversionName=$nightly" "-PversionCode=$code" --no-daemon
+
+      # A wrong versionName only shows up on a phone, so fail here instead.
+      - name: Check the APK carries that version
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging "$apk" | grep '^package:'
+          "$aapt2" dump badging "$apk" | grep -q "versionName='${{ steps.build.outputs.version }}'" || {
+            echo "::error::APK versionName does not match ${{ steps.build.outputs.version }}"; exit 1; }
+
+      # A fixed filename is what makes this a rolling build: overwriting it leaves
+      # the release with exactly one APK instead of a pile of past nightlies.
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Flowstate-nightly.apk
+
+      # One prerelease for all nightlies, not one per commit: the `nightly` tag
+      # and the asset name never change, so a bookmarked link keeps working. The
+      # prerelease flag keeps it out of "Latest", which belongs to releases.
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nightly
+          name: Nightly APK
+          prerelease: true
+          overwrite_files: true
+          files: Flowstate-nightly.apk
+          body: |
+            Rolling debug APK of `main`, rebuilt and replaced on every push.
+
+            - Version: `${{ steps.build.outputs.version }}`
+            - Commit: [${{ github.sha }}](/${{ github.repository }}/commit/${{ github.sha }})
+            - Workflow run: [${{ github.run_id }}](/${{ github.repository }}/actions/runs/${{ github.run_id }})
+
+            This is a prerelease: the code is whatever landed on `main` most
+            recently and has not been through a release build. Install it after
+            allowing installs from unknown sources; it is debug-signed, like the
+            APK a release attaches.

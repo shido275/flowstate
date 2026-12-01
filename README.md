@@ -83,6 +83,8 @@ npm run android:apk   # build web assets, sync them, assemble the debug APK
 
 The result is `android/app/build/outputs/apk/debug/app-debug.apk`. It needs JDK 21 and Android SDK platform 36 with build-tools 36 (`ANDROID_HOME` and `JAVA_HOME` set), or open `android/` in Android Studio and press Run. The debug APK is self-signed with the debug key and installs on Android 7.0+ (minSdk 24) after allowing installs from unknown sources; publishing to Play needs a release signing config of your own. App id is `com.flowstate.app`, and the launcher icon and splash come from `public/icons/icon-512.png`.
 
+**Nightly builds.** Every push to `main` runs `.github/workflows/nightly.yml`, which rebuilds this debug APK from that commit and replaces `Flowstate-nightly.apk` on the `/releases/tag/nightly` **prerelease**, so the download link stays the same between commits. Its `versionName` is `<version>-nightly.<commit>`, which tells it apart from a release build in Android's app info; the `prerelease` flag keeps it out of the repository's "Latest" release, which stays the versioned one.
+
 ## Windows app
 
 `electron/` is a thin shell around the same `dist/` build, served from a private `app://flowstate` origin so the page keeps one stable origin for local storage and counts as a secure context for the microphone.
@@ -125,7 +127,7 @@ The DMG is built on `macos-latest` for a `v*` tag, a manual run, or a push that 
 
 1. Push the repository to GitHub.
 2. In **Settings → Pages**, set the source to **GitHub Actions**.
-3. `.github/workflows/pages.yml` builds and publishes `dist/` on every push to `main`; `.github/workflows/ci.yml` typechecks, tests and builds on pushes and pull requests; `.github/workflows/release.yml` builds the Windows installer and Android APK from every push to `main` as run artifacts, and the macOS DMG on a `v*` tag or a push that changes the desktop shell or its packaging.
+3. `.github/workflows/pages.yml` builds and publishes `dist/` on every push to `main`; `.github/workflows/ci.yml` typechecks, tests and builds on pushes and pull requests; `.github/workflows/release.yml` builds the Windows installer and Android APK from every push to `main` as run artifacts, and the macOS DMG on a `v*` tag or a push that changes the desktop shell or its packaging; `.github/workflows/nightly.yml` refreshes the `nightly` prerelease APK on every push to `main`.
 4. For cloud sync, add repository **variables** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` under **Settings → Secrets and variables → Actions → Variables**. Both are read at build time, so a missing variable deploys a local-only demo — never a broken one.
 5. In the Supabase dashboard, set **Authentication → URL Configuration → Site URL** to the Pages URL and add it to the redirect allow list. Confirmation and password-reset emails otherwise point at `localhost`.
 6. Apply `supabase/migrations/*.sql` in order, or run `supabase link` then `supabase db push`; `supabase/config.toml` holds the local ports and auth settings.
