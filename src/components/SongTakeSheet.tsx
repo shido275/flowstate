@@ -9,7 +9,8 @@ import {
   primeMicrophone,
   type RecorderHandle,
 } from '../lib/audio'
-import { deleteTakeBlob, deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
+import { beatProviderLabel } from '../lib/beatSources'
+import { deleteTakeBlob, deviceId, getBeatBlob, getTakeBlob, putTakeBlob } from '../lib/storage'
 import { IconButton, Sheet, Switch } from './ui'
 
 interface Props {
@@ -30,6 +31,11 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
   const [withBeat, setWithBeat] = useState(true)
   const recorderRef = useRef<RecorderHandle | null>(null)
   const beatRef = useRef<BeatEngine | null>(null)
+  const beatAudioRef = useRef<HTMLAudioElement | null>(null)
+  const beatUrlRef = useRef<string | null>(null)
+  // Reading a beat file is asynchronous; a take stopped or a sheet closed while
+  // it loads must not leave the beat playing afterwards.
+  const beatRequestRef = useRef(0)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const startTimer = useRef<number | null>(null)
   const cancelCount = useRef<(() => void) | null>(null)
@@ -47,6 +53,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
       recorderRef.current = null
       beatRef.current?.dispose()
       beatRef.current = null
+      stopBeatAudio()
       audioRef.current?.pause()
       audioRef.current = null
       if (startTimer.current) window.clearTimeout(startTimer.current)
@@ -62,6 +69,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     return () => {
       recorderRef.current?.cancel()
       beatRef.current?.dispose()
+      stopBeatAudio()
       audioRef.current?.pause()
       if (startTimer.current) window.clearTimeout(startTimer.current)
       cancelCount.current?.()
@@ -88,6 +96,46 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     }, 4 * 600)
   }
 
+  const stopBeatAudio = () => {
+    beatRequestRef.current += 1
+    beatAudioRef.current?.pause()
+    beatAudioRef.current = null
+    if (beatUrlRef.current) URL.revokeObjectURL(beatUrlRef.current)
+    beatUrlRef.current = null
+  }
+
+  // The booth follows the song: an uploaded beat loops under the take, and the
+  // synth only stands in for a song that has no beat at all. A linked beat cannot
+  // be played here, so it is named rather than silently swapped for the synth.
+  const startBeat = async () => {
+    const token = ++beatRequestRef.current
+    const beat = song.beat
+    if (!beat) {
+      beatRef.current = new BeatEngine()
+      beatRef.current.start(song.bpm, settings.beatStyle, settings.volume * 0.6, true)
+      return
+    }
+    if (beat.provider === 'file' && beat.file) {
+      const blob = await getBeatBlob(beat.file.id).catch(() => null)
+      if (token !== beatRequestRef.current) return
+      if (!blob) {
+        onNotify('That beat file is not on this device — the take will record without it')
+        return
+      }
+      const url = URL.createObjectURL(blob)
+      beatUrlRef.current = url
+      const audio = new Audio(url)
+      audio.loop = true
+      audio.volume = Math.min(1, settings.volume * 0.6)
+      beatAudioRef.current = audio
+      void audio.play().catch(() => onNotify('Could not play the beat file'))
+      return
+    }
+    onNotify(
+      `This beat is linked on ${beatProviderLabel(beat.provider)} — add its audio as a file to record over it`,
+    )
+  }
+
   const beginRecording = async () => {
     setCountdown(null)
     try {
@@ -98,10 +146,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     }
     setElapsed(0)
     setRecording(true)
-    if (withBeat) {
-      beatRef.current = new BeatEngine()
-      beatRef.current.start(song.bpm, settings.beatStyle, settings.volume * 0.6, true)
-    }
+    if (withBeat) await startBeat()
   }
 
   const stopRecording = async () => {
@@ -110,6 +155,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     setRecording(false)
     beatRef.current?.dispose()
     beatRef.current = null
+    stopBeatAudio()
     const { blob, duration } = await recorder.stop()
     recorderRef.current = null
     if (blob.size < 2000) {
@@ -149,6 +195,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     recorderRef.current = null
     beatRef.current?.dispose()
     beatRef.current = null
+    stopBeatAudio()
     setRecording(false)
     setElapsed(0)
   }
@@ -210,7 +257,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
           <label className="record-toggle">
             <div>
               <span>Play the beat</span>
-              <p>Through your speakers. Wear headphones so the mic stays clean.</p>
+              <p>Your song’s beat when it has one, the synth only when it doesn’t. Wear headphones so the mic stays clean.</p>
             </div>
             <Switch checked={withBeat} onChange={setWithBeat} label="Play the beat while recording" />
           </label>
