@@ -187,7 +187,12 @@ jobs:
   # one downloads what the previous job uploaded before adding its own line.
   macos:
     needs: android
-    if: always() && (needs.android.result == 'success' || needs.android.result == 'skipped')
+    # The universal DMG is two Electron builds merged (225 MB, ~40 billed macOS
+    # minutes on a 10x runner), so it is cut with a release instead of on every
+    # commit. Pushes to main still leave an installer and an APK in their run.
+    if: >-
+      always() && (needs.android.result == 'success' || needs.android.result == 'skipped') &&
+      (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7

@@ -95,7 +95,7 @@ npm run desktop:installer  # build the NSIS installer (run this on Windows)
 
 The installer lands in `release/Flowstate-Setup-<version>.exe` and installs per user, so no admin prompt. It is **not code signed**, so Windows shows "Unknown publisher" and SmartScreen until you configure `win.sign` in `electron-builder.yml` (an OV/EV certificate or Azure Trusted Signing).
 
-Every push to `main` runs `.github/workflows/release.yml` as a dry run: all three installers are built and kept under that run's **Artifacts**, and nothing is published. Pushing a `v*` tag additionally attaches the installer to a GitHub release together with `SHA256SUMS.txt` — the URL and hash a winget manifest needs. Set `FLOWSTATE_DEV_URL=http://localhost:3000` to point the shell at `npm run dev` instead of `dist/`.
+Every push to `main` runs `.github/workflows/release.yml` as a dry run: the Windows installer and Android APK are built and kept under that run's **Artifacts**, and nothing is published. Pushing a `v*` tag additionally builds the macOS DMG and attaches the installers to a GitHub release together with `SHA256SUMS.txt` — the URL and hash a winget manifest needs. Set `FLOWSTATE_DEV_URL=http://localhost:3000` to point the shell at `npm run dev` instead of `dist/`.
 
 Exports, the PNG share image and Print/PDF go through the main process: files open a Save dialog and printing opens the native print dialog. The booth recorder needs Windows **Settings → Privacy → Microphone → Let desktop apps access your microphone**.
 
@@ -117,7 +117,7 @@ xattr -dr com.apple.quarantine /Applications/Flowstate.app
 
 The booth recorder asks for microphone access on first use; `NSMicrophoneUsageDescription` in `electron-builder.yml` is the string macOS shows in that prompt. Shipping a Gatekeeper-clean build means your own Apple Developer account: replace `identity: '-'` with your certificate, provide it to CI through `CSC_LINK`/`CSC_KEY_PASSWORD`, and enable notarisation (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`).
 
-The DMG is built on `macos-latest` for every push to `main` (a run artifact, like the installer and APK), and on a `v*` tag it also joins the release with its hash appended to `SHA256SUMS.txt`.
+The DMG is built on `macos-latest` for a `v*` tag or a manual run, not for each commit: the universal build merges two Electron copies and is 225 MB. It joins the release with its hash appended to `SHA256SUMS.txt`.
 
 ## Deploy the demo
 
@@ -125,7 +125,7 @@ The DMG is built on `macos-latest` for every push to `main` (a run artifact, lik
 
 1. Push the repository to GitHub.
 2. In **Settings → Pages**, set the source to **GitHub Actions**.
-3. `.github/workflows/pages.yml` builds and publishes `dist/` on every push to `main`; `.github/workflows/ci.yml` typechecks, tests and builds on pushes and pull requests; `.github/workflows/release.yml` builds the Windows installer, Android APK and macOS DMG from every push to `main` as run artifacts.
+3. `.github/workflows/pages.yml` builds and publishes `dist/` on every push to `main`; `.github/workflows/ci.yml` typechecks, tests and builds on pushes and pull requests; `.github/workflows/release.yml` builds the Windows installer and Android APK from every push to `main` as run artifacts, and the macOS DMG on a `v*` tag.
 4. For cloud sync, add repository **variables** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` under **Settings → Secrets and variables → Actions → Variables**. Both are read at build time, so a missing variable deploys a local-only demo — never a broken one.
 5. In the Supabase dashboard, set **Authentication → URL Configuration → Site URL** to the Pages URL and add it to the redirect allow list. Confirmation and password-reset emails otherwise point at `localhost`.
 6. Apply `supabase/migrations/*.sql` in order, or run `supabase link` then `supabase db push`; `supabase/config.toml` holds the local ports and auth settings.
