@@ -478,12 +478,12 @@ export default function Editor({
             onClick={() => setDetailsOpen(true)}
             aria-label={
               cover.missing
-                ? 'Cover art is on another device'
+                ? 'Cover art has not downloaded to this device yet'
                 : cover.url
                   ? 'Change cover art and credits'
                   : 'Add cover art and credits'
             }
-            title={cover.missing ? 'Cover art is on another device' : 'Cover art and credits'}
+            title={cover.missing ? 'Cover art has not downloaded to this device yet' : 'Cover art and credits'}
           >
             {cover.url ? (
               <img src={cover.url} alt="" />

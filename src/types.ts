@@ -43,6 +43,9 @@ export interface CoverArt {
   type: string
 }
 
+/** Used when a stored cover's type is missing or unusable. */
+export const DEFAULT_COVER_TYPE = 'image/jpeg'
+
 export interface Song {
   id: string
   title: string
@@ -61,7 +64,7 @@ export interface Song {
   album?: string
   year?: string
   producer?: string
-  /** Artwork lives on this device only, as a blob keyed by `id`. */
+  /** Artwork is keyed by `id`: cached on this device, copied to the account when sync is on. */
   cover?: CoverArt
   createdAt: number
   updatedAt: number

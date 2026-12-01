@@ -21,6 +21,8 @@ const RETRY_MS = 600
 const MAX_RETRIES = 3
 /** Overlap on incremental reads, so a clock a second behind cannot skip a row. */
 const PULL_OVERLAP_MS = 1000
+/** How long a cover that failed to move waits before it is tried again. */
+const ART_RETRY_MS = 60_000
 
 const OFFLINE_MESSAGE = 'Could not reach the cloud. Your work is still saved here.'
 
@@ -36,6 +38,19 @@ export interface SyncDeps {
   online?: () => boolean
   now?: () => number
   retry?: (run: () => unknown, ms: number) => void
+  /** Artwork travels through Storage, not the song doc. Omitted in tests that do not care. */
+  covers?: CoverSyncDeps
+}
+
+/**
+ * The engine only sequences artwork; where the image is cached on this device and
+ * how it reaches the account's bucket are supplied by the caller.
+ */
+export interface CoverSyncDeps {
+  read: (id: string) => Promise<Blob | null>
+  write: (id: string, blob: Blob) => Promise<void>
+  upload: (client: SupabaseClient, song: Song, blob: Blob) => Promise<void>
+  download: (client: SupabaseClient, song: Song) => Promise<Blob | null>
 }
 
 export interface SyncEngine {
@@ -98,6 +113,10 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   let running = false
   let again = false
   let retries = 0
+  /** Cover objects known to be in Storage, keyed `songId/coverId`. */
+  const artKnown = new Set<string>()
+  /** Covers whose upload or download failed and when, so no poll asks again at once. */
+  const artDeferred = new Map<string, number>()
 
   const now = deps.now ?? (() => Date.now())
   const retry =
@@ -115,6 +134,8 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     running = false
     again = false
     retries = 0
+    artKnown.clear()
+    artDeferred.clear()
   }
 
   async function pushSong(supabase: SupabaseClient, song: Song): Promise<boolean> {
@@ -196,6 +217,53 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     else prefsMirror.current = { json: remoteJson, updatedAt: remotePrefs.updated_at }
   }
 
+  /**
+   * Copies each cover once, in whichever direction this device is missing it: a
+   * local image the account has not seen goes up, and art that lives only in the
+   * account comes down into IndexedDB. Artwork is best-effort — a viewer cannot
+   * write, and a song may not have reached the cloud yet — so a failure here is
+   * retried later instead of failing the lyrics sync.
+   */
+  async function syncArt(supabase: SupabaseClient, library: Song[], pull: boolean) {
+    const covers = deps.covers
+    if (!covers) return
+
+    for (const song of library) {
+      const cover = song.cover
+      if (!cover || song.deletedAt || song.purgedAt) continue
+      const key = `${song.id}/${cover.id}`
+      const deferredAt = artDeferred.get(key)
+      if (deferredAt !== undefined && now() - deferredAt < ART_RETRY_MS) continue
+      const local = await covers.read(cover.id).catch(() => null)
+
+      if (local) {
+        if (artKnown.has(key)) continue
+        try {
+          await covers.upload(supabase, song, local)
+          artKnown.add(key)
+          artDeferred.delete(key)
+        } catch {
+          artDeferred.set(key, now())
+        }
+        continue
+      }
+
+      if (!pull) continue
+      try {
+        const blob = await covers.download(supabase, song)
+        if (!blob) {
+          artDeferred.set(key, now())
+          continue
+        }
+        await covers.write(cover.id, blob)
+        artKnown.add(key)
+        artDeferred.delete(key)
+      } catch {
+        artDeferred.set(key, now())
+      }
+    }
+  }
+
   const sync = async (mode: SyncMode) => {
     const supabase = deps.getClient()
     const songs = deps.getState().songs
@@ -207,6 +275,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     }
 
     let toPush: Song[] = []
+    let library = songs
 
     if (mode === 'push') {
       toPush = songs.filter((song) => {
@@ -229,6 +298,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       if (mode === 'full') {
         const remote = await readRemote(supabase)
         const plan = mergeSongs(songs, remote.rows)
+        library = plan.songs
         // Fold what the cloud has into the mirror. Later passes read incrementally,
         // so entries for untouched rows must survive this loop.
         for (const row of remote.rows) {
@@ -252,6 +322,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
         if (await pushSong(supabase, song)) continue
         throw new RejectedPush(song)
       }
+
+      // After the songs, so a new row exists before its art is written under it.
+      await syncArt(supabase, library, mode === 'full')
 
       await syncPrefs(supabase, remotePrefs)
 

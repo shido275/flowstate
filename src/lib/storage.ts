@@ -1,5 +1,5 @@
 import type { AppState, CoverArt, Genre, Song } from '../types'
-import { DEFAULT_SETTINGS, GENRE_OPTIONS, emptyState, todayKey } from '../types'
+import { DEFAULT_COVER_TYPE, DEFAULT_SETTINGS, GENRE_OPTIONS, emptyState, todayKey } from '../types'
 
 export const STATE_KEY = 'flowstate.state.v1'
 const DEVICE_KEY = 'flowstate.device.v1'
@@ -81,7 +81,7 @@ export function normalizeSong(song: Song): Song {
     // id still points at an image, so keep it and assume a JPEG.
     cover:
       cover && typeof cover.id === 'string' && cover.id
-        ? { id: cover.id, type: typeof cover.type === 'string' && cover.type ? cover.type : 'image/jpeg' }
+        ? { id: cover.id, type: typeof cover.type === 'string' && cover.type ? cover.type : DEFAULT_COVER_TYPE }
         : undefined,
     takes: Array.isArray(song.takes) ? song.takes : [],
     sections: song.sections.map((section) => ({
@@ -277,8 +277,37 @@ export const deleteTakeBlob = (id: string): Promise<void> => dropBlob(TAKES, id)
 
 /* ------------------------------ cover storage ----------------------------- */
 
-// Covers are device-local for the same reason as takes: the image is not in the
-// synced song row, only its id, so another device knows it has no art to show.
-export const putCoverBlob = (id: string, blob: Blob): Promise<void> => putBlob(COVERS, id, blob)
+// A cover is cached here like a take is, but unlike audio it also travels: with
+// sync on, the image is copied to the account's Storage bucket, so every
+// signed-in device and every collaborator downloads it once and sees the art.
+const coverListeners = new Set<(id: string) => void>()
+
+/** Told when a cover blob is written or removed, so art already on screen reloads. */
+export function onCoverChanged(listener: (id: string) => void): () => void {
+  coverListeners.add(listener)
+  return () => {
+    coverListeners.delete(listener)
+  }
+}
+
+function announceCover(id: string) {
+  for (const listener of coverListeners) {
+    try {
+      listener(id)
+    } catch {
+      // A UI listener that throws must not fail the write.
+    }
+  }
+}
+
 export const getCoverBlob = (id: string): Promise<Blob | null> => readBlob(COVERS, id)
-export const deleteCoverBlob = (id: string): Promise<void> => dropBlob(COVERS, id)
+
+export async function putCoverBlob(id: string, blob: Blob): Promise<void> {
+  await putBlob(COVERS, id, blob)
+  announceCover(id)
+}
+
+export async function deleteCoverBlob(id: string): Promise<void> {
+  await dropBlob(COVERS, id)
+  announceCover(id)
+}

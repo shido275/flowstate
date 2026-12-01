@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   backupArt,
   backupJson,
-  parseBackup,
   readBackup,
   songToJson,
   songToLrc,
@@ -74,6 +73,20 @@ describe('song exports', () => {
     expect(backupArt(junk)).toEqual([])
   })
 
+  it('skips an image whose data is not base64 instead of losing the restore', () => {
+    const state = { ...emptyState(), songs: [song] }
+    const parsed = readBackup(
+      JSON.stringify({
+        ...state,
+        art: [
+          { id: 'broken', type: 'image/jpeg', data: 'not-base64!!' },
+          { id: 'cover-2', type: 'image/png', data: 'YXJ0' },
+        ],
+      }),
+    )
+    expect(backupArt(parsed).map((entry) => entry.id)).toEqual(['cover-2'])
+  })
+
   it('reads a backup written before the field was renamed', () => {
     const backup = {
       app: 'flowstate',
@@ -85,7 +98,7 @@ describe('song exports', () => {
         },
       ],
     }
-    const state = parseBackup(JSON.stringify(backup))
+    const state = readBackup(JSON.stringify(backup)).state
     expect(state.songs[0].genre).toBe('drill')
   })
 })

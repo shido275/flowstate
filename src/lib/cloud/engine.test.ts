@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_SETTINGS, emptyState, type AppState, type Song } from '../../types'
-import { createSyncEngine, type SyncStatus } from './engine'
+import { createSyncEngine, type CoverSyncDeps, type SyncStatus } from './engine'
 
 const song = (id: string, updatedAt: number, extra: Partial<Song> = {}): Song => ({
   id,
@@ -118,7 +118,11 @@ class FakeCloud {
   }
 }
 
-function harness(cloud: FakeCloud, initial: Partial<AppState> = {}) {
+function harness(
+  cloud: FakeCloud,
+  initial: Partial<AppState> = {},
+  covers?: CoverSyncDeps,
+) {
   let state: AppState = { ...emptyState(), ...initial }
   const statuses: SyncStatus[] = []
   const errors: (string | null)[] = []
@@ -137,6 +141,7 @@ function harness(cloud: FakeCloud, initial: Partial<AppState> = {}) {
     onError: (message) => errors.push(message),
     online: () => true,
     now: () => Date.parse(cloud.stamp()),
+    covers,
     retry: (run) => {
       retries.push(run)
     },
@@ -355,5 +360,71 @@ describe('sync engine', () => {
     await h.engine.sync('push')
 
     expect(cloud.prefs?.doc).toMatchObject({ settings: { bpm: 122 } })
+  })
+})
+
+describe('cover art', () => {
+  const withCover = (id: string, coverId: string, updatedAt = 100): Song =>
+    song(id, updatedAt, { cover: { id: coverId, type: 'image/jpeg' } })
+
+  function fakes() {
+    const store = new Map<string, Blob>()
+    const bucket = new Map<string, Blob>()
+    const covers: CoverSyncDeps = {
+      read: async (id) => store.get(id) ?? null,
+      write: async (id, blob) => {
+        store.set(id, blob)
+      },
+      upload: async (_client, doc, blob) => {
+        if (!doc.cover) throw new Error('no cover')
+        bucket.set(`${doc.id}/${doc.cover.id}`, blob)
+      },
+      download: async (_client, doc) =>
+        doc.cover ? bucket.get(`${doc.id}/${doc.cover.id}`) ?? null : null,
+    }
+    return { store, bucket, covers }
+  }
+
+  it('copies a local cover up once the song is in the cloud', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, covers } = fakes()
+    const blob = new Blob(['art'], { type: 'image/jpeg' })
+    store.set('cover-1', blob)
+    const h = harness(cloud, { songs: [withCover('a', 'cover-1')] }, covers)
+
+    await h.engine.sync('full')
+
+    expect(cloud.rows.has('a')).toBe(true)
+    expect(bucket.get('a/cover-1')).toBe(blob)
+  })
+
+  it('downloads the art a pulled song carries', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, covers } = fakes()
+    const blob = new Blob(['shared'], { type: 'image/jpeg' })
+    cloud.put(withCover('shared', 'cover-9'))
+    bucket.set('shared/cover-9', blob)
+    const h = harness(cloud, {}, covers)
+
+    await h.engine.sync('full')
+
+    expect(h.getState().songs.map((s) => s.id)).toContain('shared')
+    expect(store.get('cover-9')).toBe(blob)
+  })
+
+  it('keeps the lyrics synced when the artwork cannot be stored', async () => {
+    const cloud = new FakeCloud()
+    const { store, covers } = fakes()
+    covers.upload = async () => {
+      throw new Error('new row violates row-level security policy')
+    }
+    store.set('cover-2', new Blob(['art']))
+    const h = harness(cloud, { songs: [withCover('a', 'cover-2')] }, covers)
+
+    await h.engine.sync('full')
+
+    expect(cloud.rows.has('a')).toBe(true)
+    expect(h.statuses.at(-1)).toBe('synced')
+    expect(h.errors.at(-1)).toBeNull()
   })
 })

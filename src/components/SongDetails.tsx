@@ -122,11 +122,14 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
             )}
             {missing ? (
               <p className="tool-note">
-                This song’s art was added on another device, so there is no image here — cards and
-                exports show a placeholder until you add one.
+                This song’s art is in your account. It appears here, on cards and in exports once
+                this device has downloaded it — sign in to sync and give it a moment.
               </p>
             ) : (
-              <p className="tool-note">A square image works best. It travels with this device’s backups.</p>
+              <p className="tool-note">
+                A square image works best. It follows the song to your other devices and to anyone
+                it is shared with.
+              </p>
             )}
           </div>
           <input

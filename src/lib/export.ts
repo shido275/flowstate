@@ -1,5 +1,5 @@
 import type { AppState, Song } from '../types'
-import { DEFAULT_SETTINGS } from '../types'
+import { DEFAULT_COVER_TYPE } from '../types'
 import { getCoverBlob, normalizeState } from './storage'
 import {
   RHYME_PALETTE_DARK,
@@ -157,7 +157,7 @@ function base64ToBlob(art: BackupArt): Blob {
   const binary = atob(art.data)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return new Blob([bytes], { type: art.type || 'image/jpeg' })
+  return new Blob([bytes], { type: art.type || DEFAULT_COVER_TYPE })
 }
 
 /** The backup file: the whole state plus the artwork this device holds. */
@@ -177,7 +177,7 @@ export async function downloadBackup(state: AppState) {
   for (const id of ids) {
     const blob = await getCoverBlob(id).catch(() => null)
     if (!blob) continue
-    art.push({ id, type: blob.type || 'image/jpeg', data: await blobToBase64(blob) })
+    art.push({ id, type: blob.type || DEFAULT_COVER_TYPE, data: await blobToBase64(blob) })
   }
   const date = new Date().toISOString().slice(0, 10)
   downloadBlob(
@@ -186,28 +186,32 @@ export async function downloadBackup(state: AppState) {
   )
 }
 
-/** The images bundled in a backup, ready to write into this device's store. */
+/**
+ * The images bundled in a backup, ready to write into this device's store. A
+ * hand-edited or truncated file can carry one unreadable image; that entry is
+ * skipped rather than failing the whole restore.
+ */
 export function backupArt(backup: ParsedBackup): { id: string; blob: Blob }[] {
-  return backup.art
-    .filter(
-      (item): item is BackupArt =>
-        !!item && typeof item.id === 'string' && !!item.id && typeof item.data === 'string',
-    )
-    .map((item) => ({ id: item.id, blob: base64ToBlob(item) }))
+  const art: { id: string; blob: Blob }[] = []
+  for (const item of backup.art) {
+    if (!item || typeof item.id !== 'string' || !item.id || typeof item.data !== 'string') continue
+    try {
+      art.push({ id: item.id, blob: base64ToBlob(item) })
+    } catch {
+      // Skip the broken picture; the lyrics are worth restoring without it.
+    }
+  }
+  return art
 }
 
+/** The whole backup, validated through the same normalizer the local save uses. */
 export function readBackup(text: string): ParsedBackup {
   const raw = JSON.parse(text) as Partial<AppState> & { songs?: Song[]; art?: BackupArt[] }
   if (!raw || !Array.isArray(raw.songs)) throw new Error('That file does not look like a Flowstate backup.')
-  const state = normalizeState(raw)
   return {
-    state: { ...state, settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) } },
+    state: normalizeState(raw),
     art: Array.isArray(raw.art) ? raw.art : [],
   }
-}
-
-export function parseBackup(text: string): AppState {
-  return readBackup(text).state
 }
 
 /* ------------------------------- PNG share -------------------------------- */
