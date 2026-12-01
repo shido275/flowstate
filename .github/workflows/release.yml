@@ -441,15 +441,17 @@ jobs:
   # sideloading tool (Sideloadly, AltStore) re-signs the .ipa with your own Apple
   # ID — an App Store submission needs the Developer Program certificate instead.
   ios:
-    needs: linux
+    needs: macos
     # Xcode exists only on a macOS runner and the .ipa is published only by a tag,
     # so a push to main leaves that runner to the release for the same reason the
     # DMG job does: a branch job holding it is what got the tag's macOS job
-    # cancelled and took `linux` with it.
+    # cancelled and took `linux` with it. It also waits for the DMG job so the two
+    # macOS jobs queue for that one runner in a fixed order instead of racing,
+    # and so each appends to the checksums after the previous one.
     if: >-
       always() && vars.IOS_BUILD == 'true' &&
       (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') &&
-      (needs.linux.result == 'success' || needs.linux.result == 'skipped')
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
