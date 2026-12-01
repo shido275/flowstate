@@ -37,6 +37,11 @@ export function downloadBlob(blob: Blob, filename: string) {
 const safeName = (title: string) =>
   (title.trim() || 'untitled-song').replace(/[^\w\d\- ]+/g, '').replace(/\s+/g, '-').toLowerCase()
 
+/** The key reads beside the tempo, the way it does on the song header. */
+function tempoTag(song: Song): string {
+  return song.key ? `${song.key} · ${song.bpm} BPM` : `${song.bpm} BPM`
+}
+
 /** Credits shared by every export: who it is by, the record it is on, the beat. */
 function songCreditLine(song: Song): string {
   return [
@@ -54,7 +59,7 @@ export function songToText(song: Song): string {
   const credits = songCreditLine(song)
   if (credits) out.push(credits)
   if (song.topic) out.push(`Topic: ${song.topic}`)
-  out.push(`${song.sections.length} parts · ${song.bpm} BPM · free & open source`, '')
+  out.push(`${song.sections.length} parts · ${tempoTag(song)} · free & open source`, '')
   for (const section of song.sections) {
     const lines = section.lines.map((l) => l.text.trimEnd()).filter((l) => l.trim())
     if (!lines.length) continue
@@ -74,7 +79,7 @@ export function songToMarkdown(song: Song): string {
   const out: string[] = [`# ${song.title}`, '']
   const credits = songCreditLine(song)
   if (credits) out.push(`*${credits}*`, '')
-  out.push(`*${song.genre} · ${song.bpm} BPM · ${song.folder}*`, '')
+  out.push(`*${[song.genre, tempoTag(song), song.folder].join(' · ')}*`, '')
   if (song.topic) out.push(`> ${song.topic}`, '')
   for (const section of song.sections) {
     const lines = section.lines.map((l) => l.text.trim()).filter(Boolean)
@@ -431,7 +436,7 @@ export async function renderSongPng(song: Song, dark = false, square = false): P
   lettered.letterSpacing = '2px'
   ctx.fillStyle = palette.muted
   ctx.font = '500 16px Inter, system-ui, sans-serif'
-  const meta = [song.artist, song.album, song.genre, `${song.bpm} BPM`, song.folder]
+  const meta = [song.artist, song.album, song.genre, tempoTag(song), song.folder]
     .filter(Boolean)
     .join(' · ')
     .toUpperCase()
@@ -551,7 +556,7 @@ export function printSongHtml(song: Song): string {
   </style></head><body>
   <h1>${escapeHtml(song.title)}</h1>
   ${credits ? `<div class="meta">${escapeHtml(credits)}</div>` : ''}
-  <div class="meta">${escapeHtml(song.genre)} · ${song.bpm} BPM · ${escapeHtml(song.folder)}</div>
+  <div class="meta">${escapeHtml([song.genre, tempoTag(song), song.folder].join(' · '))}</div>
   ${body}
   <footer>written in Flowstate</footer>
   </body></html>`

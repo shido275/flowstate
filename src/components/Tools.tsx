@@ -719,7 +719,9 @@ function SongTool({
         <div className="reader-head">
           <div>
             <h3>{song.title}</h3>
-            <span className="eyebrow">{song.genre} · {song.bpm} BPM · {song.folder}</span>
+            <span className="eyebrow">
+              {song.genre} · {song.key ? `${song.key} · ` : ''}{song.bpm} BPM · {song.folder}
+            </span>
           </div>
           <button className="ghost-btn sm" onClick={onOpenStructure}><Layers size={13} /> Structure</button>
         </div>
