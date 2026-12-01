@@ -5,6 +5,7 @@ import { BEAT_OPTIONS } from '../types'
 import { PHONE_RE } from '../lib/engine'
 import { storageInfo, type StorageInfo } from '../lib/storage'
 import { COWRITER_NOTE } from '../lib/wordbank'
+import { RHYME_SOURCES, RHYME_WORD_TOKEN } from '../lib/rhymeSites'
 import { BPM_MAX, BPM_MIN, IconButton, Segmented, Sheet, Switch } from './ui'
 
 function formatBytes(bytes: number): string {
@@ -146,6 +147,44 @@ export default function SettingsSheet({
               ariaLabel="Rhyme colour mode"
             />
           </div>
+          <div className="setting-row">
+            <div>
+              <span>Rhyme lookup</span>
+              <p>
+                Built-in keeps every word offline in English. A site opens its own page for the
+                word — that is where bigger lists, and other languages, come from.
+              </p>
+            </div>
+            <select
+              className="select"
+              value={settings.rhymeSource}
+              onChange={(e) => onUpdate({ rhymeSource: e.target.value as Settings['rhymeSource'] })}
+              aria-label="Rhyme lookup"
+            >
+              {RHYME_SOURCES.map((source) => (
+                <option key={source.id} value={source.id}>{source.label}</option>
+              ))}
+            </select>
+          </div>
+          {settings.rhymeSource === 'custom' && (
+            <div className="setting-row column">
+              <div>
+                <span>Site address</span>
+                <p>
+                  Put <code>{RHYME_WORD_TOKEN}</code> where the word goes — any rhyme or dictionary
+                  site, in any language.
+                </p>
+              </div>
+              <input
+                className="text-input"
+                value={settings.rhymeSiteUrl}
+                onChange={(e) => onUpdate({ rhymeSiteUrl: e.target.value })}
+                placeholder={`https://de.wiktionary.org/wiki/${RHYME_WORD_TOKEN}`}
+                aria-label="Rhyme site address"
+                spellCheck={false}
+              />
+            </div>
+          )}
           <div className="setting-row">
             <div><span>Syllable glyphs</span><p>The dot / triangle / hex pattern beside each bar.</p></div>
             <Switch checked={settings.showSyllables} onChange={(v) => onUpdate({ showSyllables: v })} label="Syllable glyphs" />

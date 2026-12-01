@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, X } from 'lucide-react'
-import type { Genre } from '../types'
+import type { Genre, RhymeSource } from '../types'
 import {
   analyzeWord, endWord, findRhymes, lineSyllables, sameSyllableWords,
 } from '../lib/engine'
+import { RHYME_WORD_TOKEN, rhymeLookupUrl, rhymeSourceOption } from '../lib/rhymeSites'
 import { SWAPS, MULTI_PHRASES, genreSwaps } from '../lib/wordbank'
 import { IconButton, Segmented, Sheet } from './ui'
 import type { WordTarget } from './LineRow'
@@ -14,11 +15,15 @@ type RhymeKind = 'perfect' | 'multi' | 'slant'
 interface Props {
   target: WordTarget | null
   genre: Genre
+  rhymeSource: RhymeSource
+  rhymeSiteUrl: string
   onClose: () => void
   onApply: (replacement: string) => void
 }
 
-export default function WordDrawer({ target, genre, onClose, onApply }: Props) {
+export default function WordDrawer({
+  target, genre, rhymeSource, rhymeSiteUrl, onClose, onApply,
+}: Props) {
   const [tab, setTab] = useState<Tab>('rhymes')
   const [kind, setKind] = useState<RhymeKind>('perfect')
 
@@ -53,6 +58,13 @@ export default function WordDrawer({ target, genre, onClose, onApply }: Props) {
   const activeRhymes =
     kind === 'perfect' ? rhymes.perfect : kind === 'multi' ? rhymes.multi : rhymes.slant
 
+  // The site chosen in Settings takes over the Rhymes tab: it keeps a longer
+  // list, and it is the only way to look a word up outside English. Everything
+  // else here (words, multis, same syllable) stays in the offline dictionary.
+  const site = rhymeSourceOption(rhymeSource)
+  const external = site.id !== 'builtin'
+  const lookup = target ? rhymeLookupUrl(site.id, rhymeSiteUrl, target.word) : null
+
   return (
     <Sheet open={!!target} onClose={onClose} className="word-sheet" label="Word tools">
       <div className="sheet-head word-head">
@@ -82,7 +94,7 @@ export default function WordDrawer({ target, genre, onClose, onApply }: Props) {
       </div>
 
       <div className="word-body">
-        {!info && (
+        {!info && !external && (
           <p className="word-empty">
             That spelling is not in the pronunciation dictionary, so rhymes are unavailable.
             Slang like “jawn”, “glizzy” and “bape” is included; invented words can still be used,
@@ -90,7 +102,35 @@ export default function WordDrawer({ target, genre, onClose, onApply }: Props) {
           </p>
         )}
 
-        {tab === 'rhymes' && info && (
+        {tab === 'rhymes' && external && (
+          <div className="word-external">
+            <p className="group-caption">Rhymes for “{target?.word}”</p>
+            {lookup ? (
+              <>
+                <p className="word-empty">
+                  {site.label} opens its own page for this word. The draft stays where it is, and
+                  the built-in dictionary keeps colouring the song while you look.
+                </p>
+                <button
+                  className="primary-btn sm"
+                  onClick={() => window.open(lookup, '_blank', 'noopener,noreferrer')}
+                >
+                  Open {site.label} <ArrowRight size={14} />
+                </button>
+              </>
+            ) : (
+              <p className="word-empty">
+                That address needs {RHYME_WORD_TOKEN} where the word goes. Set it under Settings →
+                Rhyme lookup, or switch back to the built-in dictionary there.
+              </p>
+            )}
+            <div className="word-tip">
+              <ArrowRight size={13} /> {site.note}
+            </div>
+          </div>
+        )}
+
+        {tab === 'rhymes' && !external && info && (
           <>
             <div className="kind-row">
               {(['perfect', 'multi', 'slant'] as RhymeKind[]).map((k) => {

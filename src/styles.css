@@ -1092,6 +1092,10 @@ input[type='range']::-moz-range-thumb {
   display: flex; gap: 7px; align-items: flex-start;
 }
 .group-caption { margin: 0 0 10px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.word-external { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 4px; }
+.word-external .word-empty { padding: 0; }
+.word-external .primary-btn { align-self: flex-start; }
+.word-external .word-tip { margin-top: 6px; }
 
 /* ============================== tools ============================== */
 .tools-sheet {

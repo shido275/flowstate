@@ -25,6 +25,7 @@ npm test         # analyzer and export smoke tests
 - Groups for albums, EPs and singles: every song belongs to one, and a group can be renamed or removed without its songs going anywhere (removing one returns them to Drafts)
 - Per-bar drafts, voice takes recorded to IndexedDB, and a local “spark” co-writer
 - Double-click any word for rhymes, same-syllable words, swaps and multi-syllable phrases
+- Rhymes come from the built-in dictionary, or from RhymeZone, RhymeBrain or any address you point it at — that is how a non-English rhyme or dictionary site gets in (Settings → Rhyme lookup)
 - Ghost rhymes on empty bars, focus mode, keyboard-first editing, paste-a-verse support
 
 **Studio tools**

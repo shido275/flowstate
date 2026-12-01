@@ -18,6 +18,11 @@ export type Genre =
   | 'afrobeats'
   | 'alternative'
 export type RhymeMode = 'off' | 'strict' | 'rap' | 'loose'
+/**
+ * Where the Rhymes tab looks a word up: the dictionary that ships with the app,
+ * or a site with a bigger list (and, for the custom address, another language).
+ */
+export type RhymeSource = 'builtin' | 'rhymezone' | 'rhymebrain' | 'custom'
 export type BeatStyle = 'trap' | 'drill' | 'boom' | 'lofi'
 export type Theme = 'light' | 'dark' | 'system'
 
@@ -95,6 +100,10 @@ export interface Settings {
   theme: Theme
   fontScale: number
   rhymeMode: RhymeMode
+  /** Built-in dictionary or an outside site, chosen in Settings. */
+  rhymeSource: RhymeSource
+  /** Address template for `rhymeSource: 'custom'`; `{word}` marks the lookup. */
+  rhymeSiteUrl: string
   showSyllables: boolean
   showBeatGrid: boolean
   showRhymeLetters: boolean
@@ -174,6 +183,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   fontScale: 1,
   rhymeMode: 'rap',
+  rhymeSource: 'builtin',
+  rhymeSiteUrl: '',
   showSyllables: true,
   showBeatGrid: true,
   showRhymeLetters: true,

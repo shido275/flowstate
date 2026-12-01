@@ -739,6 +739,8 @@ export default function Editor({
       <WordDrawer
         target={wordTarget}
         genre={song.genre}
+        rhymeSource={settings.rhymeSource}
+        rhymeSiteUrl={settings.rhymeSiteUrl}
         onClose={() => setWordTarget(null)}
         onApply={applyWord}
       />
