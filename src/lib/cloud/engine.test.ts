@@ -381,6 +381,10 @@ describe('cover art', () => {
       },
       download: async (_client, doc) =>
         doc.cover ? bucket.get(`${doc.id}/${doc.cover.id}`) ?? null : null,
+      list: async () => [...bucket.keys()],
+      remove: async (_client, paths) => {
+        for (const path of paths) bucket.delete(path)
+      },
     }
     return { store, bucket, covers }
   }
@@ -424,6 +428,76 @@ describe('cover art', () => {
     await h.engine.sync('full')
 
     expect(cloud.rows.has('a')).toBe(true)
+    expect(h.statuses.at(-1)).toBe('synced')
+    expect(h.errors.at(-1)).toBeNull()
+  })
+
+  it('clears the image of a song purged here', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, covers } = fakes()
+    store.set('cover-1', new Blob(['art']))
+    const h = harness(cloud, { songs: [withCover('a', 'cover-1')] }, covers)
+    await h.engine.sync('full')
+    expect(bucket.has('a/cover-1')).toBe(true)
+
+    h.setState({
+      ...h.getState(),
+      songs: h.getState().songs.map((s) => ({ ...s, purgedAt: 500, updatedAt: 500 })),
+    })
+    await h.engine.sync('push')
+
+    expect(bucket.has('a/cover-1')).toBe(false)
+    // The tombstone still names the cover, which is what made the image findable.
+    expect(cloud.rows.get('a')?.doc).toMatchObject({ purgedAt: 500, cover: { id: 'cover-1' } })
+  })
+
+  it('clears the picture a replaced cover left behind', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, covers } = fakes()
+    bucket.set('a/cover-1', new Blob(['old']))
+    store.set('cover-2', new Blob(['new']))
+    cloud.put(withCover('a', 'cover-2'))
+    const h = harness(cloud, { songs: [withCover('a', 'cover-2')] }, covers)
+
+    await h.engine.sync('full')
+
+    expect(bucket.has('a/cover-2')).toBe(true)
+    expect(bucket.has('a/cover-1')).toBe(false)
+  })
+
+  it('keeps the art of a trashed song and of a song it has not seen', async () => {
+    const cloud = new FakeCloud()
+    const { bucket, covers } = fakes()
+    bucket.set('a/cover-1', new Blob(['trashed']))
+    bucket.set('stranger/cover-9', new Blob(['theirs']))
+    // Trash is restorable, and the second folder may be a collaborator's song
+    // that this device simply has not pulled yet.
+    cloud.put(
+      song('a', 100, {
+        deletedAt: 100,
+        cover: { id: 'cover-1', type: 'image/jpeg' },
+      }),
+    )
+    const h = harness(cloud, {}, covers)
+
+    await h.engine.sync('full')
+
+    expect(bucket.has('a/cover-1')).toBe(true)
+    expect(bucket.has('stranger/cover-9')).toBe(true)
+  })
+
+  it('keeps the lyrics synced when the bucket refuses to clear an image', async () => {
+    const cloud = new FakeCloud()
+    const { bucket, covers } = fakes()
+    covers.remove = async () => {
+      throw new Error('new row violates row-level security policy')
+    }
+    bucket.set('a/cover-1', new Blob(['art']))
+    cloud.put({ ...withCover('a', 'cover-1', 900), purgedAt: 900 })
+    const h = harness(cloud, {}, covers)
+
+    await h.engine.sync('full')
+
     expect(h.statuses.at(-1)).toBe('synced')
     expect(h.errors.at(-1)).toBeNull()
   })

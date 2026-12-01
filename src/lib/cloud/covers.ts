@@ -89,3 +89,53 @@ export async function downloadCover(
   }
   return data ?? null
 }
+
+/** Storage takes a bounded number of objects per call, so deletes go in batches. */
+const REMOVE_BATCH = 100
+/** One page of a listing, which is capped by the server when it is not asked for. */
+const LIST_PAGE = 100
+
+/** The only shape an image in this bucket has: one folder per song, one file per cover. */
+export const isCoverPath = (path: string): boolean => /^[^/]+\/[^/]+$/.test(path)
+
+/** Names directly under a prefix, in a stable order, following every page. */
+async function listNames(client: SupabaseClient, prefix: string): Promise<string[]> {
+  const names: string[] = []
+  for (let offset = 0; ; offset += LIST_PAGE) {
+    const { data, error } = await client.storage.from(COVER_BUCKET).list(prefix, {
+      limit: LIST_PAGE,
+      offset,
+      sortBy: { column: 'name', order: 'asc' },
+    })
+    if (error) throw error
+    const page = data ?? []
+    for (const entry of page) {
+      // Anything deeper is reported as its folder, whose own listing reads it.
+      if (entry?.name && !entry.name.includes('/')) names.push(entry.name)
+    }
+    if (page.length < LIST_PAGE) return names
+  }
+}
+
+/**
+ * Every image in the bucket, as `<song id>/<cover id>`. The read policy filters
+ * the listing, so this only ever shows songs this account is a member of — and a
+ * song that has not been pulled onto this device yet does not appear at all.
+ */
+export async function listCoverPaths(client: SupabaseClient): Promise<string[]> {
+  const paths: string[] = []
+  for (const folder of await listNames(client, '')) {
+    for (const file of await listNames(client, folder)) paths.push(`${folder}/${file}`)
+  }
+  return paths
+}
+
+/** Clears images by path. Removing one that is already gone is not an error. */
+export async function removeCovers(client: SupabaseClient, paths: string[]): Promise<void> {
+  for (let index = 0; index < paths.length; index += REMOVE_BATCH) {
+    const { error } = await client.storage
+      .from(COVER_BUCKET)
+      .remove(paths.slice(index, index + REMOVE_BATCH))
+    if (error) throw error
+  }
+}

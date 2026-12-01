@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppState, Song } from '../../types'
-import { isMissingBucket } from './covers'
+import { coverPath, isCoverPath, isMissingBucket } from './covers'
 import {
   isSongRow,
   mergePrefs,
@@ -30,6 +30,11 @@ const ART_RETRY_MS = 60_000
  * where a real error waits the full minute.
  */
 const ART_MISS_RETRY_MS = 10_000
+/**
+ * Finding an image that nothing points at means listing the bucket, so a full
+ * pass does that now and then instead of on every 45-second poll.
+ */
+const ART_SWEEP_MS = 10 * 60_000
 /**
  * A project without the bucket fails every single picture, which used to look
  * exactly like art that simply had not arrived yet.
@@ -64,6 +69,10 @@ export interface CoverSyncDeps {
   write: (id: string, blob: Blob) => Promise<void>
   upload: (client: SupabaseClient, song: Song, blob: Blob) => Promise<void>
   download: (client: SupabaseClient, song: Song) => Promise<Blob | null>
+  /** Every image in the bucket, for finding the ones no song points at. */
+  list?: (client: SupabaseClient) => Promise<string[]>
+  /** Deletes images by `<song id>/<cover id>`. */
+  remove?: (client: SupabaseClient, paths: string[]) => Promise<void>
 }
 
 export interface SyncEngine {
@@ -131,6 +140,12 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   const artKnown = new Set<string>()
   /** Covers whose upload or download failed and when, so no poll asks again at once. */
   const artDeferred = new Map<string, number>()
+  /** Images already cleared, so a tombstone is not sent again on every pass. */
+  const artRemoved = new Set<string>()
+  /** Deletes that failed and when, so a refusal is not retried straight away. */
+  const artDeleteDeferred = new Map<string, number>()
+  /** When the bucket was last listed for images no song points at. */
+  let sweptAt = 0
 
   const now = deps.now ?? (() => Date.now())
   const retry =
@@ -150,6 +165,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     retries = 0
     artKnown.clear()
     artDeferred.clear()
+    artRemoved.clear()
+    artDeleteDeferred.clear()
+    sweptAt = 0
   }
 
   async function pushSong(supabase: SupabaseClient, song: Song): Promise<boolean> {
@@ -285,7 +303,69 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       }
     }
 
+    await sweepArt(supabase, library, pull)
+
     return setupMissing ? ART_SETUP_MESSAGE : null
+  }
+
+  /**
+   * Deletes images no song points at any more: the art of a purged song, and the
+   * picture a replaced cover left behind. A purge tombstone carries the cover id,
+   * so its image needs no listing; a replaced one is only visible by looking in
+   * the bucket. Either way only images of songs this device knows are touched — a
+   * folder whose song has not been pulled yet may belong to a collaborator, and a
+   * sweep must never delete that.
+   */
+  async function sweepArt(supabase: SupabaseClient, library: Song[], pull: boolean) {
+    const covers = deps.covers
+    if (!covers?.list || !covers.remove) return
+
+    const live = new Set<string>()
+    const known = new Set<string>()
+    const stale: string[] = []
+
+    for (const song of library) {
+      known.add(song.id)
+      if (!song.cover) continue
+      const path = coverPath(song.id, song.cover.id)
+      // Trash is restorable, so only a purge means the picture is done with.
+      if (song.purgedAt) stale.push(path)
+      else live.add(path)
+    }
+
+    if (pull && now() - sweptAt >= ART_SWEEP_MS) {
+      sweptAt = now()
+      // A listing that fails is not worth failing a sync over: try next sweep.
+      const listed = await covers.list(supabase).catch(() => null)
+      if (listed) {
+        for (const path of listed) {
+          if (!isCoverPath(path)) continue
+          if (!known.has(path.slice(0, path.indexOf('/')))) continue
+          if (!live.has(path)) stale.push(path)
+        }
+      }
+    }
+
+    const due = [...new Set(stale)].filter((path) => {
+      if (artRemoved.has(path)) return false
+      const at = artDeleteDeferred.get(path)
+      return at === undefined || now() >= at
+    })
+    if (!due.length) return
+
+    try {
+      await covers.remove(supabase, due)
+      for (const path of due) {
+        artRemoved.add(path)
+        artDeleteDeferred.delete(path)
+        artDeferred.delete(path)
+        artKnown.delete(path)
+      }
+    } catch {
+      // A viewer cannot clear a shared song's art, and a flaky network should not
+      // fail the lyrics sync: try again later, quietly.
+      for (const path of due) artDeleteDeferred.set(path, now() + ART_RETRY_MS)
+    }
   }
 
   const sync = async (mode: SyncMode) => {

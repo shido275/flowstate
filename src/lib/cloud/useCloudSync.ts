@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppState } from '../../types'
 import { getCoverBlob, loadOwnerId, putCoverBlob, saveOwnerId } from '../storage'
-import { downloadCover, uploadCover } from './covers'
+import { downloadCover, listCoverPaths, removeCovers, uploadCover } from './covers'
 import { cloudConfigured, loadSupabase, shouldResumeSession } from './client'
 import {
   POLL_MS,
@@ -131,6 +131,8 @@ export function useCloudSync(
           song.cover ? uploadCover(supabase, song.id, song.cover, blob) : Promise.resolve(),
         download: (supabase, song) =>
           song.cover ? downloadCover(supabase, song.id, song.cover) : Promise.resolve(null),
+        list: (supabase) => listCoverPaths(supabase),
+        remove: (supabase, paths) => removeCovers(supabase, paths),
       },
     })
   }

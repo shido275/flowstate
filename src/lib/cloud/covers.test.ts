@@ -4,8 +4,11 @@ import {
   COVER_BUCKET,
   coverPath,
   downloadCover,
+  isCoverPath,
   isMissingBucket,
   isMissingCover,
+  listCoverPaths,
+  removeCovers,
   uploadCover,
 } from './covers'
 
@@ -95,5 +98,58 @@ describe('cover storage', () => {
     const failure = { message: 'new row violates row-level security policy', statusCode: '403' }
     const { client } = fakeClient({ upload: async () => ({ error: failure }) })
     await expect(uploadCover(client, 'song-1', cover, blob)).rejects.toBe(failure)
+  })
+})
+
+describe('clearing the bucket', () => {
+  it('lists every image, one folder per song', async () => {
+    const listing: Record<string, { name: string }[]> = {
+      '': [{ name: 'song-1' }, { name: 'song-2' }],
+      'song-1': [{ name: 'cover-1' }],
+      'song-2': [{ name: 'cover-2' }, { name: 'cover-3' }],
+    }
+    const client = {
+      storage: {
+        from: () => ({
+          list: async (prefix: string) => ({ data: listing[prefix] ?? [], error: null }),
+        }),
+      },
+    } as unknown as SupabaseClient
+
+    await expect(listCoverPaths(client)).resolves.toEqual([
+      'song-1/cover-1',
+      'song-2/cover-2',
+      'song-2/cover-3',
+    ])
+  })
+
+  it('deletes images by path, and only names of the shape the bucket stores', async () => {
+    const removed: string[][] = []
+    const client = {
+      storage: {
+        from: () => ({
+          remove: async (paths: string[]) => {
+            removed.push(paths)
+            return { error: null }
+          },
+        }),
+      },
+    } as unknown as SupabaseClient
+
+    await removeCovers(client, ['song-1/cover-1', 'song-2/cover-2'])
+
+    expect(removed).toEqual([['song-1/cover-1', 'song-2/cover-2']])
+    expect(isCoverPath('song-1/cover-1')).toBe(true)
+    expect(isCoverPath('song-1/cover-1/thumb')).toBe(false)
+    expect(isCoverPath('cover-1')).toBe(false)
+  })
+
+  it('reports a listing the account is not allowed to make', async () => {
+    const failure = { message: 'permission denied', statusCode: '403' }
+    const client = {
+      storage: { from: () => ({ list: async () => ({ data: null, error: failure }) }) },
+    } as unknown as SupabaseClient
+
+    await expect(listCoverPaths(client)).rejects.toBe(failure)
   })
 })
