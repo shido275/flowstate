@@ -24,52 +24,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 
 jobs:
-  # Only the macOS job is expensive (a 225 MB universal build on a 10x-billed
-  # runner), so the changed paths are scoped before anything is queued. Windows
-  # and Android build from every push regardless; this decides whether the DMG
-  # is worth cutting for this commit.
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      desktop: ${{ steps.scope.outputs.desktop }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The push event names the previous commit, so its history must be here.
-          fetch-depth: 0
-      - id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          REF_TYPE: ${{ github.ref_type }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          # A release, or a run someone asked for by hand, is always the full path.
-          if [ "$EVENT" = "workflow_dispatch" ] || [ "$REF_TYPE" = "tag" ]; then
-            echo "desktop=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A new branch reports an all-zero parent and there is nothing to compare
-          # against, so build rather than guess.
-          case "$BEFORE" in
-            ""|0000000000000000000000000000000000000000)
-              echo "desktop=true" >> "$GITHUB_OUTPUT"
-              exit 0 ;;
-          esac
-          if ! git diff --name-only "$BEFORE" HEAD > changed.txt; then
-            echo "::warning::Could not diff $BEFORE..HEAD; building every platform."
-            echo "desktop=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cat changed.txt
-          # The Electron shell, its packaging inputs, the dependency tree (a new
-          # Electron version) and this workflow are what can break a DMG. Ordinary
-          # source edits still get an installer and an APK from this same commit.
-          if grep -qE '^(electron/|build/|public/icons/|electron-builder\.yml$|package\.json$|package-lock\.json$|\.github/workflows/release\.yml$)' changed.txt; then
-            echo "desktop=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "desktop=false" >> "$GITHUB_OUTPUT"
-          fi
-
   windows:
     # A dispatch is a dry run: it builds the installer and keeps it as a run
     # artifact, while every publish step below stays gated on a tag.
@@ -267,20 +221,46 @@ jobs:
             echo "::error::APK is flagged debuggable, which is what Play Protect blocks"; exit 1
           fi
 
-      - name: Name the APK after the version
+      # Play accepts an `.aab` rather than an APK, so the same release build is
+      # produced as a bundle too. It is signed by the same key as the APK, and a
+      # bundle is a JAR, so keytool is what proves the signer.
+      - name: Build the signed Play bundle
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          code=$(node -p "const v=require('./package.json').version.split('.').map(Number); v[0]*10000+v[1]*100+v[2]")
+          cd android && ./gradlew bundleRelease \
+            "-PversionName=$version" "-PversionCode=$code" \
+            "-PstoreFile=$RUNNER_TEMP/flowstate-release.p12" \
+            "-PstorePassword=$STORE_PASSWORD" "-PkeyAlias=$KEY_ALIAS" "-PkeyPassword=$KEY_PASSWORD" \
+            --no-daemon
+          cd ..
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          test -f "$aab" || { echo "::error::bundleRelease produced no AAB"; exit 1; }
+          keytool -printcert -jarfile "$aab" | grep -qi 'CN=Flowstate' || {
+            echo "::error::The AAB does not carry the project's signing certificate"; exit 1; }
+          echo "AAB signer verified"
+
+      - name: Name the APK and the bundle after the version
         run: |
           version=$(node -p "require('./package.json').version")
           cp android/app/build/outputs/apk/release/app-release.apk "Flowstate-$version.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "Flowstate-$version.aab"
 
       - uses: actions/upload-artifact@v7
         with:
           name: android-apk
-          path: Flowstate-*.apk
+          path: |
+            Flowstate-*.apk
+            Flowstate-*.aab
           if-no-files-found: error
 
       # SHA256SUMS.txt already lists the Windows installer, because the windows job
       # wrote it into the release. Add the APK so both downloads can be verified.
-      - name: Add the APK hash to the release checksums
+      - name: Add the Android hashes to the release checksums
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -288,10 +268,10 @@ jobs:
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --pattern SHA256SUMS.txt --clobber -D .
           # Re-running the same tag downloads the file this step already updated,
-          # so drop a previous APK line before appending instead of listing it twice.
-          grep -v '  Flowstate-.*\.apk$' SHA256SUMS.txt > SHA256SUMS.tmp || true
+          # so drop a previous Android line before appending instead of listing it twice.
+          grep -vE '  Flowstate-.*\.(apk|aab)$' SHA256SUMS.txt > SHA256SUMS.tmp || true
           mv SHA256SUMS.tmp SHA256SUMS.txt
-          sha256sum Flowstate-*.apk >> SHA256SUMS.txt
+          sha256sum Flowstate-*.apk Flowstate-*.aab >> SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       # The release already exists (the windows job made it), so no
@@ -305,19 +285,20 @@ jobs:
           overwrite_files: true
           files: |
             Flowstate-*.apk
+            Flowstate-*.aab
             SHA256SUMS.txt
 
   # A universal macOS build, so one DMG installs on Intel and Apple Silicon. It
   # waits on `android` because both jobs append to the same SHA256SUMS.txt: each
   # one downloads what the previous job uploaded before adding its own line.
   macos:
-    needs: [android, changes]
-    # Runs for a release, a manual run, and any push that touched the desktop
-    # shell or its packaging. An empty result means the `changes` job did not
-    # finish, which is not proof the DMG is unaffected: build instead of skip.
+    needs: android
+    # Runs for a release, a manual run, and every push to main: the DMG carries
+    # the same renderer build as the website, so a source change has to rebuild
+    # it, not only a change to the shell around it. A failed APK job skips it,
+    # because a broken commit should not publish installers.
     if: >-
-      always() && (needs.android.result == 'success' || needs.android.result == 'skipped') &&
-      needs.changes.outputs.desktop != 'false'
+      always() && (needs.android.result == 'success' || needs.android.result == 'skipped')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -388,6 +369,123 @@ jobs:
           overwrite_files: true
           files: |
             release/*.dmg
+            SHA256SUMS.txt
+
+  # Linux ships as an AppImage and a .deb, both built from the same dist/ as the
+  # website. It waits on `macos` because every job appends to the same
+  # SHA256SUMS.txt before the next one downloads it.
+  linux:
+    needs: macos
+    if: >-
+      always() && (needs.macos.result == 'success' || needs.macos.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Sync is build-time configuration, exactly as in the other builds.
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - name: Build the AppImage and the .deb
+        run: npx electron-builder --linux AppImage deb --publish never
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages
+          path: |
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+
+      - name: Add the Linux hashes to the release checksums
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern SHA256SUMS.txt --clobber -D .
+          grep -vE '  Flowstate-.*\.(AppImage|deb)$' SHA256SUMS.txt > SHA256SUMS.tmp || true
+          mv SHA256SUMS.tmp SHA256SUMS.txt
+          (cd release && sha256sum *.AppImage *.deb) >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          overwrite_files: true
+          files: |
+            release/*.AppImage
+            release/*.deb
+            SHA256SUMS.txt
+
+  # iOS needs Xcode, which exists only on a macOS runner, and an installable .ipa
+  # needs an Apple team to sign it. The project is committed and this job is ready,
+  # but it stays off until the repository has that account: set the repository
+  # variable IOS_BUILD to true to turn it on. It then archives unsigned, and the
+  # sideloading tool (Sideloadly, AltStore) re-signs the .ipa with your own Apple
+  # ID — an App Store submission needs the Developer Program certificate instead.
+  ios:
+    needs: linux
+    if: >-
+      always() && vars.IOS_BUILD == 'true' &&
+      (needs.linux.result == 'success' || needs.linux.result == 'skipped')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - run: npx cap sync ios
+
+      - name: Archive an unsigned IPA
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/Flowstate.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive
+          version=$(node -p "require('./package.json').version")
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$RUNNER_TEMP/Flowstate.xcarchive/Products/Applications/App.app" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && ditto -c -k --sequesterRsrc --keepParent Payload "Flowstate-$version-unsigned.ipa")
+          cp "$RUNNER_TEMP/Flowstate-$version-unsigned.ipa" .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: Flowstate-*-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Add the IPA hash to the release checksums
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern SHA256SUMS.txt --clobber -D .
+          grep -vE '  Flowstate-.*\.ipa$' SHA256SUMS.txt > SHA256SUMS.tmp || true
+          mv SHA256SUMS.tmp SHA256SUMS.txt
+          shasum -a 256 Flowstate-*.ipa >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          overwrite_files: true
+          files: |
+            Flowstate-*-unsigned.ipa
             SHA256SUMS.txt
 
   # Opens the microsoft/winget-pkgs update PR for the release that the windows

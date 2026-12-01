@@ -86,7 +86,7 @@ The result is `android/app/build/outputs/apk/debug/app-debug.apk`. It needs JDK 
 
 **Signing.** The APK on a release, and the nightly, are `assembleRelease` builds signed with the project's upload key rather than the debug key. That key is kept out of the tree: the workflows unpack it from the repository secrets `ANDROID_KEYSTORE_BASE64` (a base64 PKCS#12), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Each job verifies the signature with `apksigner` and fails if the APK is flagged debuggable, so a debug build cannot reach a release by accident. Keep those four secrets backed up: losing the key means every later APK needs a fresh install instead of an upgrade. Because it differs from the debug key, an APK installed from an older debug build has to be uninstalled once. Signing is what removes the development-build signal from Play Protect; a sideloaded app still gets the "install unknown apps" prompt, and Play Protect stops warning altogether only once the app comes from Play.
 
-**Nightly builds.** Every push to `main` runs `.github/workflows/nightly.yml`, which rebuilds the signed APK from that commit and replaces `Flowstate-nightly.apk` on the `/releases/tag/nightly` **prerelease**, so the download link stays the same between commits. Its `versionName` is `<version>-nightly.<commit>`, which tells it apart from a release build in Android's app info; the `prerelease` flag keeps it out of the repository's "Latest" release, which stays the versioned one.
+**Nightly builds.** Every push to `main` runs `.github/workflows/nightly.yml` alongside the Pages deploy, so the prerelease APK follows the website commit by commit. The asset is named after the commit it was built from — `Flowstate-Nightly-<commit>.apk` on the `/releases/tag/nightly` **prerelease** — and the previous APK is deleted as the new one is published, so the prerelease holds exactly one build even though the name moves each time. Its `versionName` is `<version>-nightly.<commit>`, which tells it apart from a release build in Android's app info; the `prerelease` flag keeps it out of the repository's "Latest" release, which stays the versioned one.
 
 ## Windows app
 
@@ -124,7 +124,7 @@ The booth recorder asks for microphone access on first use; `NSMicrophoneUsageDe
 
 Signing is optional but supported: set `MAC_CSC_LINK` (a base64 `.p12` holding a **Developer ID Application** certificate) and `MAC_CSC_KEY_PASSWORD`, plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, and the workflow builds with the real certificate and lets electron-builder notarise it — hardened runtime is on for that path, and `build/entitlements.mac.plist` supplies the microphone entitlement it would otherwise deny. With no certificate the DMG is ad-hoc signed, as described above, and the workflow logs a warning instead of failing.
 
-The DMG is built on `macos-latest` for a `v*` tag, a manual run, or a push that touches the desktop shell or its packaging — `electron/`, `build/`, `public/icons/`, `electron-builder.yml`, `package.json`/`package-lock.json`, or `.github/workflows/release.yml`. Ordinary source edits skip it, because the universal build merges two Electron copies and is 225 MB of 10x-billed runner. On a release it joins the release with its hash appended to `SHA256SUMS.txt`.
+The DMG is built on `macos-latest` for a `v*` tag, a manual run, and every push to `main`. It carries the same renderer build as the website, so a source change has to rebuild it rather than only a change to the shell around it; that does mean a documentation-only push also pays for a 225 MB universal build on a 10x-billed runner. On a release it joins the release with its hash appended to `SHA256SUMS.txt`.
 
 ## Deploy the demo
 
@@ -132,7 +132,32 @@ The DMG is built on `macos-latest` for a `v*` tag, a manual run, or a push that 
 
 1. Push the repository to GitHub.
 2. In **Settings → Pages**, set the source to **GitHub Actions**.
-3. `.github/workflows/pages.yml` builds and publishes `dist/` on every push to `main`; `.github/workflows/ci.yml` typechecks, tests and builds on pushes and pull requests; `.github/workflows/release.yml` builds the Windows installer and Android APK from every push to `main` as run artifacts, and the macOS DMG on a `v*` tag or a push that changes the desktop shell or its packaging; `.github/workflows/nightly.yml` refreshes the `nightly` prerelease APK on every push to `main`.
+3. `.github/workflows/pages.yml` builds and publishes `dist/` on every push to `main`; `.github/workflows/ci.yml` typechecks, tests and builds on pushes and pull requests; `.github/workflows/release.yml` builds the Windows installer, the Android APK and Play bundle, the macOS DMG, the Linux AppImage and `.deb` — and, when `IOS_BUILD` is set, an iOS archive — from every push to `main` as run artifacts, and attaches all of them to a `v*` tag release; `.github/workflows/nightly.yml` refreshes the `nightly` prerelease APK on every push to `main`.
+
+### Linux, the Play bundle and iOS
+
+`npx electron-builder --linux AppImage deb --publish never` produces `release/Flowstate-<version>-x86_64.AppImage` (one file, no install) and `release/Flowstate-<version>-x86_64.deb`. Neither format has a signing authority to verify against, so the hash in `SHA256SUMS.txt` is what tells a download apart. The Play bundle is `android/app/build/outputs/bundle/release/app-release.aab`, built and signed with the same key as the APK by `./gradlew bundleRelease`; CI verifies its signer with `keytool -printcert -jarfile` before publishing it. The iOS project is committed (`ios/`) and built with `npx cap sync ios`; the release job is off until the repository variable `IOS_BUILD` is `true`, because an installable `.ipa` needs an Apple team. When enabled it archives unsigned, and Sideloadly or AltStore re-signs it with your own Apple ID; an App Store submission needs the Developer Program certificate instead.
+
+## Cutting a release
+
+The codephrase for a release is **`giv it`**. When it appears, cut the next version in order and publish it — do not ask which number comes next. The last digit is a decimal place, not semver's unbounded patch: it goes up by one, carries into the minor at ten, and carries into the major after `1.9.9`.
+
+| Current | Next    |
+| ------- | ------- |
+| `1.0.2` | `1.0.3` |
+| `1.0.9` | `1.1.0` |
+| `1.9.9` | `2.0.0` |
+
+`npm run version:next` prints what the ladder produces from the current `package.json`; `scripts/next-version.mjs` is the only implementation of the rule and `scripts/next-version.test.mjs` pins the three carry cases. A release is the tag push, and nothing else:
+
+```bash
+npm version "$(npm run -s version:next)" --no-git-tag-version   # package.json and the lockfile
+git commit -am "Release $(node -p "require('./package.json').version")"
+git tag "v$(node -p "require('./package.json').version")"
+git push origin main --tags
+```
+
+The tag run of `.github/workflows/release.yml` publishes one GitHub release with `Flowstate-Setup-<version>.exe`, `Flowstate-<version>.apk`, `Flowstate-<version>.aab`, `Flowstate-<version>-universal.dmg`, `Flowstate-<version>-x86_64.AppImage`, `Flowstate-<version>-x86_64.deb` and `SHA256SUMS.txt`. That release is **Latest**; the `/releases/tag/nightly` prerelease stays the rolling APK.
 4. For cloud sync, add repository **variables** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` under **Settings → Secrets and variables → Actions → Variables**. Both are read at build time, so a missing variable deploys a local-only demo — never a broken one.
 5. In the Supabase dashboard, set **Authentication → URL Configuration → Site URL** to the Pages URL and add it to the redirect allow list. Confirmation and password-reset emails otherwise point at `localhost`.
 6. Apply `supabase/migrations/*.sql` in order, or run `supabase link` then `supabase db push`; `supabase/config.toml` holds the local ports and auth settings.

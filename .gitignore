@@ -4,5 +4,17 @@ dist
 *.local
 .env
 *.apk
+*.aab
 *.exe
+*.AppImage
+*.deb
+*.ipa
 release
+
+# Capacitor copies the built renderer into the native projects on `cap sync`.
+ios/App/App/public
+ios/App/App/capacitor.config.json
+ios/App/Pods
+ios/App/build
+ios/DerivedData
+xcuserdata

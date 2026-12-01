@@ -112,27 +112,46 @@ jobs:
             echo "::error::APK is flagged debuggable, which is what Play Protect blocks"; exit 1
           fi
 
-      # A fixed filename is what makes this a rolling build: overwriting it leaves
-      # the release with exactly one APK instead of a pile of past nightlies.
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk Flowstate-nightly.apk
+      # The asset is named after the commit it was built from, so a download
+      # says exactly which push it is: Flowstate-Nightly-<commit>.apk.
+      - name: Name the APK after its commit
+        id: asset
+        run: |
+          commit=$(git rev-parse --short HEAD)
+          echo "name=Flowstate-Nightly-$commit.apk" >> "$GITHUB_OUTPUT"
+          cp android/app/build/outputs/apk/release/app-release.apk "Flowstate-Nightly-$commit.apk"
+
+      # The name moves with every commit, so the old one is dropped: the
+      # prerelease carries exactly one APK, the newest push.
+      - name: Drop the previous nightly APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view nightly --json assets --jq '.assets[].name' 2>/dev/null \
+            | grep -E '^Flowstate-[Nn]ightly.*\.apk$' \
+            | while read -r asset; do
+                echo "removing $asset"
+                gh release delete-asset nightly "$asset" --yes || true
+              done
 
       # One prerelease for all nightlies, not one per commit: the `nightly` tag
-      # and the asset name never change, so a bookmarked link keeps working. The
-      # prerelease flag keeps it out of "Latest", which belongs to releases.
+      # stays put so a bookmarked link keeps working, and only the APK inside it
+      # changes. The prerelease flag keeps it out of "Latest", which belongs to
+      # releases.
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: nightly
           name: Nightly APK
           prerelease: true
           overwrite_files: true
-          files: Flowstate-nightly.apk
+          files: ${{ steps.asset.outputs.name }}
           body: |
             Rolling APK of `main`, rebuilt and replaced on every push. Signed with the
             project's release key, so it installs as a normal build rather than a
             debug one.
 
             - Version: `${{ steps.build.outputs.version }}`
+            - APK: `${{ steps.asset.outputs.name }}`
             - Commit: [${{ github.sha }}](/${{ github.repository }}/commit/${{ github.sha }})
             - Workflow run: [${{ github.run_id }}](/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
