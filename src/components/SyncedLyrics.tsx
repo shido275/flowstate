@@ -34,6 +34,7 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
   const startRef = useRef(0)
   const engineRef = useRef<BeatEngine | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioUrlRef = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   const points: SyncPoint[] = lines.map((text, index) => ({ at: times[index] ?? 0, text }))
@@ -68,6 +69,8 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
       engineRef.current = null
       audioRef.current?.pause()
       audioRef.current = null
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
+      audioUrlRef.current = null
       abortRef.current?.abort()
     }
   }, [])
@@ -78,7 +81,10 @@ export default function SyncedLyrics({ song, onNotify }: Props) {
     if (file) {
       const blob = await getBeatBlob(file.id).catch(() => null)
       if (blob) {
-        const audio = new Audio(URL.createObjectURL(blob))
+        if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current)
+        const url = URL.createObjectURL(blob)
+        audioUrlRef.current = url
+        const audio = new Audio(url)
         audio.loop = false
         audioRef.current = audio
         void audio.play().catch(() => undefined)

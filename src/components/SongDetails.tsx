@@ -99,6 +99,12 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
   }
 
   const pickBeatFile = async (file: File) => {
+    // The beat shares this browser's storage with every take, so a whole album
+    // dropped in by mistake must be refused here rather than fill the quota.
+    if (file.size > 40 * 1024 * 1024) {
+      setBeatError('That file is larger than 40 MB — link the beat instead.')
+      return
+    }
     setBeatBusy(true)
     try {
       const id = `beat-${uid()}`
