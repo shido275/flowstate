@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppState, Song } from '../../types'
+import { isMissingBucket } from './covers'
 import {
   isSongRow,
   mergePrefs,
@@ -23,6 +24,18 @@ const MAX_RETRIES = 3
 const PULL_OVERLAP_MS = 1000
 /** How long a cover that failed to move waits before it is tried again. */
 const ART_RETRY_MS = 60_000
+/**
+ * Art is uploaded just after its song, so the other device can see the new cover
+ * id before the image is there. That is a few seconds, not a failure: retry soon,
+ * where a real error waits the full minute.
+ */
+const ART_MISS_RETRY_MS = 10_000
+/**
+ * A project without the bucket fails every single picture, which used to look
+ * exactly like art that simply had not arrived yet.
+ */
+const ART_SETUP_MESSAGE =
+  'Cover art cannot sync until the “covers” bucket exists. Apply supabase/migrations/0005_cover_art.sql to the project, then sync again.'
 
 const OFFLINE_MESSAGE = 'Could not reach the cloud. Your work is still saved here.'
 
@@ -225,16 +238,21 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
    * write, and a song may not have reached the cloud yet — so a failure here is
    * retried later instead of failing the lyrics sync.
    */
-  async function syncArt(supabase: SupabaseClient, library: Song[], pull: boolean) {
+  async function syncArt(
+    supabase: SupabaseClient,
+    library: Song[],
+    pull: boolean,
+  ): Promise<string | null> {
     const covers = deps.covers
-    if (!covers) return
+    if (!covers) return null
+    let setupMissing = false
 
     for (const song of library) {
       const cover = song.cover
       if (!cover || song.deletedAt || song.purgedAt) continue
       const key = `${song.id}/${cover.id}`
-      const deferredAt = artDeferred.get(key)
-      if (deferredAt !== undefined && now() - deferredAt < ART_RETRY_MS) continue
+      const retryAt = artDeferred.get(key)
+      if (retryAt !== undefined && now() < retryAt) continue
       const local = await covers.read(cover.id).catch(() => null)
 
       if (local) {
@@ -243,8 +261,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
           await covers.upload(supabase, song, local)
           artKnown.add(key)
           artDeferred.delete(key)
-        } catch {
-          artDeferred.set(key, now())
+        } catch (error) {
+          artDeferred.set(key, now() + ART_RETRY_MS)
+          if (isMissingBucket(error)) setupMissing = true
         }
         continue
       }
@@ -253,16 +272,20 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       try {
         const blob = await covers.download(supabase, song)
         if (!blob) {
-          artDeferred.set(key, now())
+          // Not uploaded yet, or never will be: try again shortly either way.
+          artDeferred.set(key, now() + ART_MISS_RETRY_MS)
           continue
         }
         await covers.write(cover.id, blob)
         artKnown.add(key)
         artDeferred.delete(key)
-      } catch {
-        artDeferred.set(key, now())
+      } catch (error) {
+        artDeferred.set(key, now() + ART_RETRY_MS)
+        if (isMissingBucket(error)) setupMissing = true
       }
     }
+
+    return setupMissing ? ART_SETUP_MESSAGE : null
   }
 
   const sync = async (mode: SyncMode) => {
@@ -325,13 +348,16 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       }
 
       // After the songs, so a new row exists before its art is written under it.
-      await syncArt(supabase, library, mode === 'full')
+      const artProblem = await syncArt(supabase, library, mode === 'full')
 
       await syncPrefs(supabase, remotePrefs)
 
       retries = 0
       deps.onStatus('synced')
       deps.onError(null)
+      // Lyrics synced, so the status stays "synced"; the sync sheet still names
+      // the one thing that will not move until the project has its bucket.
+      if (artProblem) deps.onError(artProblem)
       deps.onSynced(now())
     } catch (err) {
       if (err instanceof RejectedPush) {

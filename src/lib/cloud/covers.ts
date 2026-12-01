@@ -16,6 +16,12 @@ export const COVER_BUCKET = 'covers'
  */
 export const coverPath = (songId: string, coverId: string): string => `${songId}/${coverId}`
 
+function messageOf(error: unknown): string {
+  return error && typeof error === 'object' && 'message' in error
+    ? String((error as { message: unknown }).message)
+    : ''
+}
+
 function statusOf(error: unknown): number | null {
   if (!error || typeof error !== 'object') return null
   const code =
@@ -32,11 +38,17 @@ function statusOf(error: unknown): number | null {
 export function isMissingCover(error: unknown): boolean {
   const status = statusOf(error)
   if (status === 400 || status === 404) return true
-  const message =
-    error && typeof error === 'object' && 'message' in error
-      ? String((error as { message: unknown }).message)
-      : ''
-  return /not found/i.test(message)
+  return /not found/i.test(messageOf(error))
+}
+
+/**
+ * Storage answers a missing bucket much like a missing object, but the two mean
+ * opposite things: an object that is not there yet will arrive when the other
+ * device syncs, while a bucket that does not exist makes every upload fail
+ * forever. Callers check this first so the app can say which one it is.
+ */
+export function isMissingBucket(error: unknown): boolean {
+  return /bucket not found/i.test(messageOf(error))
 }
 
 /** The blob's own type is the truth; an old doc's declared type is only a fallback. */

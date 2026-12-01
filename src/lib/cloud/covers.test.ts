@@ -1,8 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { COVER_BUCKET, coverPath, downloadCover, isMissingCover, uploadCover } from './covers'
+import {
+  COVER_BUCKET,
+  coverPath,
+  downloadCover,
+  isMissingBucket,
+  isMissingCover,
+  uploadCover,
+} from './covers'
 
 const blob = new Blob(['art'], { type: 'image/jpeg' })
+
+describe('storage errors', () => {
+  it('tells a missing bucket apart from art that has not arrived', () => {
+    // Storage answers both with a 400 and "not found", so the bucket check runs first.
+    expect(isMissingBucket({ statusCode: 400, message: 'Bucket not found' })).toBe(true)
+    expect(isMissingBucket({ statusCode: 404, message: 'Object not found' })).toBe(false)
+    expect(isMissingCover({ statusCode: 404, message: 'Object not found' })).toBe(true)
+  })
+
+  it('does not call a permission error missing art', () => {
+    const denied = { statusCode: 403, message: 'new row violates row-level security policy' }
+    expect(isMissingBucket(denied)).toBe(false)
+    expect(isMissingCover(denied)).toBe(false)
+  })
+})
 const cover = { id: 'cover-1', type: 'image/jpeg' }
 
 interface Call {
