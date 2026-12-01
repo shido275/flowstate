@@ -110,7 +110,9 @@ export function mergeSongs(localSongs: Song[], remoteRows: RemoteSong[]): MergeR
 
 export function prefsFromState(state: AppState): PrefsDoc {
   return {
-    settings: state.settings,
+    // A model key is a credential, not a preference: it stays on the device that
+    // typed it and is never uploaded with the rest of the settings.
+    settings: { ...state.settings, aiApiKey: '' },
     folders: state.folders,
     removedFolders: state.removedFolders ?? {},
     vault: state.vault,
@@ -190,7 +192,8 @@ export function mergePrefs(local: PrefsDoc, remote: Partial<PrefsDoc>): PrefsDoc
   }
 
   return {
-    settings: { ...local.settings, ...(remote.settings ?? {}) },
+    // A key never comes back from the account; this device keeps its own.
+    settings: { ...local.settings, ...(remote.settings ?? {}), aiApiKey: local.settings.aiApiKey },
     // Folders are additive, but a name removed on either side stays gone; Drafts
     // is built in and always survives.
     folders: Array.from(new Set([...(remote.folders ?? []), ...local.folders])).filter(

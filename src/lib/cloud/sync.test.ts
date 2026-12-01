@@ -188,6 +188,26 @@ describe('mergePrefs', () => {
     expect(prefs).not.toHaveProperty('streak')
   })
 
+  it('never uploads the assistant key', () => {
+    const prefs = prefsFromState({
+      version: 1,
+      songs: [],
+      folders: ['Drafts'],
+      settings: { ...DEFAULT_SETTINGS, aiApiKey: 'sk-secret', aiEnabled: true },
+      streak: { days: [], best: 0 },
+      vault: [],
+      lexicon: {},
+    })
+    expect(prefs.settings.aiApiKey).toBe('')
+    expect(prefs.settings.aiEnabled).toBe(true)
+    // A remote document that carries one cannot fill this device's field either.
+    const merged = mergePrefs(
+      { ...prefs, settings: { ...prefs.settings, aiApiKey: 'sk-mine' } },
+      { settings: { ...DEFAULT_SETTINGS, aiApiKey: 'sk-theirs' } },
+    )
+    expect(merged.settings.aiApiKey).toBe('sk-mine')
+  })
+
   it('carries the removal tombstones through app state', () => {
     const prefs = prefsFromState({
       version: 1,
