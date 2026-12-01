@@ -83,37 +83,28 @@ export default function Editor({
   const [sectionMenu, setSectionMenu] = useState<string | null>(null)
   const [pendingSectionDelete, setPendingSectionDelete] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
-  const [beatSrc, setBeatSrc] = useState<string | null>(null)
   const lineRefs = useRef(new Map<string, HTMLTextAreaElement>())
   const engineRef = useRef<BeatEngine | null>(null)
   const beatAudioRef = useRef<HTMLAudioElement | null>(null)
+  const beatUrlRef = useRef<string | null>(null)
+  const beatLoadingRef = useRef(false)
   const taps = useRef<number[]>([])
   const focusedOnce = useRef(false)
   const cover = useCoverState(song.cover)
   const beatFileId = song.beat?.provider === 'file' ? song.beat.file?.id : undefined
 
-  // A beat kept as a file lives in this browser, not in the song, so it is read
-  // back when the song opens and let go when another song does.
-  useEffect(() => {
-    engineRef.current?.stop()
+  const releaseBeatAudio = () => {
     beatAudioRef.current?.pause()
     beatAudioRef.current = null
+    if (beatUrlRef.current) URL.revokeObjectURL(beatUrlRef.current)
+    beatUrlRef.current = null
+  }
+
+  // Another song, another beat: let go of the file that was playing.
+  useEffect(() => {
+    engineRef.current?.stop()
+    releaseBeatAudio()
     setPlaying(false)
-    setBeatSrc(null)
-    if (!beatFileId) return
-    let alive = true
-    let created: string | null = null
-    void getBeatBlob(beatFileId)
-      .then((blob) => {
-        if (!alive || !blob) return
-        created = URL.createObjectURL(blob)
-        setBeatSrc(created)
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-      if (created) URL.revokeObjectURL(created)
-    }
   }, [beatFileId])
 
   const allLines = useMemo(
@@ -169,8 +160,7 @@ export default function Editor({
     return () => {
       engineRef.current?.dispose()
       engineRef.current = null
-      beatAudioRef.current?.pause()
-      beatAudioRef.current = null
+      releaseBeatAudio()
     }
   }, [])
 
@@ -392,6 +382,42 @@ export default function Editor({
     onNotify('Section deleted')
   }
 
+  const startSynthBeat = () => {
+    if (!engineRef.current) engineRef.current = new BeatEngine()
+    engineRef.current.start(song.bpm, settings.beatStyle, settings.volume, settings.click)
+    setPlaying(true)
+  }
+
+  // The file is read here, on the tap, rather than in the background: the dock
+  // must never answer "play" with the synth while the song's own beat is still
+  // being fetched.
+  const playBeatFile = async (id: string) => {
+    if (beatLoadingRef.current) return
+    beatLoadingRef.current = true
+    try {
+      if (!beatAudioRef.current) {
+        const blob = await getBeatBlob(id).catch(() => null)
+        if (!blob) {
+          onNotify('That beat file is not on this device — playing the synth instead')
+          startSynthBeat()
+          return
+        }
+        const url = URL.createObjectURL(blob)
+        beatUrlRef.current = url
+        const audio = new Audio(url)
+        audio.loop = true
+        audio.onended = () => setPlaying(false)
+        beatAudioRef.current = audio
+      }
+      await beatAudioRef.current.play()
+      setPlaying(true)
+    } catch {
+      setPlaying(false)
+    } finally {
+      beatLoadingRef.current = false
+    }
+  }
+
   // The dock plays whatever the song says it was written to: a file in place, a
   // link in its own tab, and the synth only when there is no beat to follow —
   // or when the beat file was never copied to this device.
@@ -408,25 +434,11 @@ export default function Editor({
       window.open(link, '_blank', 'noopener,noreferrer')
       return
     }
-    if (beat?.provider === 'file') {
-      if (beatSrc) {
-        if (!beatAudioRef.current) {
-          const audio = new Audio(beatSrc)
-          audio.loop = true
-          audio.onended = () => setPlaying(false)
-          beatAudioRef.current = audio
-        }
-        void beatAudioRef.current
-          .play()
-          .then(() => setPlaying(true))
-          .catch(() => setPlaying(false))
-        return
-      }
-      onNotify('That beat file is not on this device yet — playing the synth instead')
+    if (beat?.provider === 'file' && beat.file) {
+      void playBeatFile(beat.file.id)
+      return
     }
-    if (!engineRef.current) engineRef.current = new BeatEngine()
-    engineRef.current.start(song.bpm, settings.beatStyle, settings.volume, settings.click)
-    setPlaying(true)
+    startSynthBeat()
   }
 
   const tapTempo = () => {
