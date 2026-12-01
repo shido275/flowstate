@@ -512,14 +512,17 @@ jobs:
   # must not be able to fail a release: set the repository variable
   # FLATPAK_BUILD to true to include it. A manual dispatch always builds it, so
   # the job can be proven without the variable and without publishing anything.
-  # It waits on `ios` (itself skipped without IOS_BUILD) to stay last in line for
-  # SHA256SUMS.txt, which every job downloads and appends to.
+  # It waits on `ios` (itself skipped without IOS_BUILD) only to stay last in line
+  # for SHA256SUMS.txt, which every job downloads and appends to — not for the
+  # archive itself. So it runs after a failed iOS job too: a flaky Xcode package
+  # download costing the IPA must not also cost the flatpak, and the checksum
+  # file is still written by whichever of the two finished last.
   flatpak:
     needs: ios
     if: >-
       always() &&
       (github.event_name == 'workflow_dispatch' || vars.FLATPAK_BUILD == 'true') &&
-      (needs.ios.result == 'success' || needs.ios.result == 'skipped')
+      needs.ios.result != 'cancelled'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
