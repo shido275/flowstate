@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Cloud, CloudOff, Flame, Folder, ListFilter, Moon, MoreHorizontal, Music2, Plus, RotateCcw,
+  Cloud, CloudOff, Flame, Folder, ImageOff, ListFilter, Moon, MoreHorizontal, Music2, Plus, RotateCcw,
   Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
 } from 'lucide-react'
 import type { Settings, Song, Genre } from '../types'
@@ -300,7 +300,11 @@ export default function Home(props: Props) {
               >
                 <div className="card-top">
                   <div className={`song-note ${song.cover ? 'has-art' : ''}`} aria-hidden>
-                    <SongArt cover={song.cover} fallback={<Music2 size={19} strokeWidth={1.7} />} />
+                    <SongArt
+                      cover={song.cover}
+                      fallback={<Music2 size={19} strokeWidth={1.7} />}
+                      missing={<span className="art-elsewhere"><ImageOff size={18} strokeWidth={1.7} /></span>}
+                    />
                   </div>
                   <div className="song-titles">
                     <h2>{song.title || 'Untitled song'}</h2>

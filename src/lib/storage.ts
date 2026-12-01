@@ -77,10 +77,11 @@ export function normalizeSong(song: Song): Song {
     album: text(song.album),
     year: text(song.year),
     producer: text(song.producer),
-    // A hand-edited backup can carry a half-written cover; only keep a usable one.
+    // A hand-edited backup or an older draft can carry a cover with no type; the
+    // id still points at an image, so keep it and assume a JPEG.
     cover:
-      cover && typeof cover.id === 'string' && cover.id && typeof cover.type === 'string'
-        ? cover
+      cover && typeof cover.id === 'string' && cover.id
+        ? { id: cover.id, type: typeof cover.type === 'string' && cover.type ? cover.type : 'image/jpeg' }
         : undefined,
     takes: Array.isArray(song.takes) ? song.takes : [],
     sections: song.sections.map((section) => ({

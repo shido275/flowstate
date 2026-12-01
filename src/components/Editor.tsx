@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft, BookOpen, Check, CloudOff, Flame, History as HistoryIcon, ImagePlus, LayoutGrid,
+  ArrowLeft, BookOpen, Check, CloudOff, Flame, History as HistoryIcon, ImageOff, ImagePlus, LayoutGrid,
   Maximize2, Minimize2, MonitorPlay, MoreHorizontal, Palette, Pause, Play, Plus, Redo2, Share2,
   Settings as SettingsIcon, Undo2,
 } from 'lucide-react'
@@ -23,7 +23,7 @@ import HistorySheet from './HistorySheet'
 import SongTakeSheet from './SongTakeSheet'
 import ShareSheet from './ShareSheet'
 import SongDetails from './SongDetails'
-import { useCoverUrl } from './SongArt'
+import { useCoverState } from './SongArt'
 import Teleprompter from './Teleprompter'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { BpmInput, IconButton } from './ui'
@@ -85,7 +85,7 @@ export default function Editor({
   const engineRef = useRef<BeatEngine | null>(null)
   const taps = useRef<number[]>([])
   const focusedOnce = useRef(false)
-  const coverUrl = useCoverUrl(song.cover)
+  const cover = useCoverState(song.cover)
 
   const allLines = useMemo(
     () => song.sections.flatMap((s) => s.lines.map((l) => l.text)),
@@ -474,14 +474,24 @@ export default function Editor({
       <main className="editor-paper">
         <div className="song-head">
           <button
-            className={`song-cover ${coverUrl ? 'has-art' : ''}`}
+            className={`song-cover ${cover.url ? 'has-art' : ''} ${cover.missing ? 'is-elsewhere' : ''}`}
             onClick={() => setDetailsOpen(true)}
-            aria-label={coverUrl ? 'Change cover art and credits' : 'Add cover art and credits'}
-            title="Cover art and credits"
+            aria-label={
+              cover.missing
+                ? 'Cover art is on another device'
+                : cover.url
+                  ? 'Change cover art and credits'
+                  : 'Add cover art and credits'
+            }
+            title={cover.missing ? 'Cover art is on another device' : 'Cover art and credits'}
           >
-            {coverUrl
-              ? <img src={coverUrl} alt="" />
-              : <><ImagePlus size={18} strokeWidth={1.6} /><span>Art</span></>}
+            {cover.url ? (
+              <img src={cover.url} alt="" />
+            ) : cover.missing ? (
+              <><ImageOff size={18} strokeWidth={1.6} /><span>Elsewhere</span></>
+            ) : (
+              <><ImagePlus size={18} strokeWidth={1.6} /><span>Art</span></>
+            )}
           </button>
           <div className="song-head-text">
             <input
@@ -518,7 +528,9 @@ export default function Editor({
                 </>
               )}
               <button className="meta-chip credit-chip" onClick={() => setDetailsOpen(true)}>
-                {coverUrl || song.artist || song.album || song.year || song.producer ? 'Credits' : '+ Art & credits'}
+                {cover.url || cover.missing || song.artist || song.album || song.year || song.producer
+                  ? 'Credits'
+                  : '+ Art & credits'}
               </button>
             </div>
           </div>

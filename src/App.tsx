@@ -22,7 +22,7 @@ import {
   type SongVersion,
 } from './lib/versions'
 import { setUserLexicon } from './lib/engine'
-import { downloadBackup, parseBackup } from './lib/export'
+import { backupArt, downloadBackup, readBackup } from './lib/export'
 import { songTime } from './lib/cloud/sync'
 import { useCloudSync } from './lib/cloud/useCloudSync'
 import Home from './components/Home'
@@ -480,7 +480,10 @@ export default function App() {
 
   const importBackup = useCallback(
     (text: string) => {
-      const parsed = parseBackup(text)
+      const backup = readBackup(text)
+      const parsed = backup.state
+      // The images beside the songs: written first so the restored cards have art.
+      for (const { id, blob } of backupArt(backup)) void putCoverBlob(id, blob).catch(() => undefined)
       setState((prev) => {
         const byId = new Map(prev.songs.map((s) => [s.id, s]))
         // A backup never resurrects a song that was erased for good.
@@ -516,8 +519,9 @@ export default function App() {
   )
 
   const exportBackup = useCallback(() => {
-    downloadBackup(stateRef.current)
-    notify('Backup downloaded')
+    void downloadBackup(stateRef.current)
+      .then(() => notify('Backup downloaded'))
+      .catch(() => notify('The backup could not be written'))
   }, [notify])
 
   const deleteAllSongs = useCallback(() => {

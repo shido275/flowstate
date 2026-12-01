@@ -44,4 +44,9 @@ describe('legacy saves', () => {
     const state = parseState(JSON.stringify({ songs: [legacySong({ genre: '', vibe: 'melodic' })] }))
     expect(state?.songs[0].genre).toBe('melodic')
   })
+
+  it('keeps a cover id whose type went missing, instead of dropping the art', () => {
+    const song = normalizeSong({ ...newSong({ title: 'Art' }), cover: { id: 'cover-1' } } as Song)
+    expect(song.cover).toEqual({ id: 'cover-1', type: 'image/jpeg' })
+  })
 })

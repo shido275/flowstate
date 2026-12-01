@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { parseBackup, songToJson, songToLrc, songToMarkdown, songToText } from './export'
-import { blankLine, blankSection, newSong } from '../types'
+import {
+  backupArt,
+  backupJson,
+  parseBackup,
+  readBackup,
+  songToJson,
+  songToLrc,
+  songToMarkdown,
+  songToText,
+} from './export'
+import { blankLine, blankSection, emptyState, newSong } from '../types'
 
 const song = newSong({
   title: 'Static',
@@ -46,6 +55,23 @@ describe('song exports', () => {
     const json = songToJson(song)
     expect(json).toContain('"genre"')
     expect(json).not.toContain('"vibe"')
+  })
+
+  it('carries cover art beside the songs and reads the images back', async () => {
+    const state = { ...emptyState(), songs: [{ ...song, cover: { id: 'cover-1', type: 'image/jpeg' } }] }
+    const parsed = readBackup(backupJson(state, [{ id: 'cover-1', type: 'image/jpeg', data: 'YXJ0' }]))
+    expect(parsed.state.songs[0].cover?.id).toBe('cover-1')
+    const [restored] = backupArt(parsed)
+    expect(restored.id).toBe('cover-1')
+    expect(restored.blob.type).toBe('image/jpeg')
+    expect(await restored.blob.text()).toBe('art')
+  })
+
+  it('reads a backup with no artwork and ignores broken entries', () => {
+    const state = { ...emptyState(), songs: [song] }
+    expect(readBackup(backupJson(state, [])).art).toEqual([])
+    const junk = readBackup(JSON.stringify({ ...state, art: [{ id: 'x' }, null] }))
+    expect(backupArt(junk)).toEqual([])
   })
 
   it('reads a backup written before the field was renamed', () => {

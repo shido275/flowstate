@@ -132,20 +132,82 @@ export function downloadSongJson(song: Song) {
   downloadBlob(new Blob([songToJson(song)], { type: 'application/json' }), `${safeName(song.title)}.json`)
 }
 
-export function downloadBackup(state: AppState) {
-  const payload = JSON.stringify({ app: 'flowstate', exportedAt: Date.now(), ...state }, null, 2)
-  const date = new Date().toISOString().slice(0, 10)
-  downloadBlob(new Blob([payload], { type: 'application/json' }), `flowstate-backup-${date}.json`)
+export interface BackupArt {
+  id: string
+  type: string
+  /** Base64 of the stored image's bytes; the file stays readable JSON. */
+  data: string
 }
 
-export function parseBackup(text: string): AppState {
-  const raw = JSON.parse(text) as Partial<AppState> & { songs?: Song[] }
+export interface ParsedBackup {
+  state: AppState
+  art: BackupArt[]
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
+
+function base64ToBlob(art: BackupArt): Blob {
+  const binary = atob(art.data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: art.type || 'image/jpeg' })
+}
+
+/** The backup file: the whole state plus the artwork this device holds. */
+export function backupJson(state: AppState, art: BackupArt[]): string {
+  return JSON.stringify({ app: 'flowstate', exportedAt: Date.now(), ...state, art }, null, 2)
+}
+
+/**
+ * A backup carries cover ids in its songs, and the images themselves beside
+ * them: restoring on a clean device would otherwise leave every card empty.
+ */
+export async function downloadBackup(state: AppState) {
+  const ids = Array.from(
+    new Set(state.songs.map((song) => song.cover?.id).filter((id): id is string => !!id)),
+  )
+  const art: BackupArt[] = []
+  for (const id of ids) {
+    const blob = await getCoverBlob(id).catch(() => null)
+    if (!blob) continue
+    art.push({ id, type: blob.type || 'image/jpeg', data: await blobToBase64(blob) })
+  }
+  const date = new Date().toISOString().slice(0, 10)
+  downloadBlob(
+    new Blob([backupJson(state, art)], { type: 'application/json' }),
+    `flowstate-backup-${date}.json`,
+  )
+}
+
+/** The images bundled in a backup, ready to write into this device's store. */
+export function backupArt(backup: ParsedBackup): { id: string; blob: Blob }[] {
+  return backup.art
+    .filter(
+      (item): item is BackupArt =>
+        !!item && typeof item.id === 'string' && !!item.id && typeof item.data === 'string',
+    )
+    .map((item) => ({ id: item.id, blob: base64ToBlob(item) }))
+}
+
+export function readBackup(text: string): ParsedBackup {
+  const raw = JSON.parse(text) as Partial<AppState> & { songs?: Song[]; art?: BackupArt[] }
   if (!raw || !Array.isArray(raw.songs)) throw new Error('That file does not look like a Flowstate backup.')
   const state = normalizeState(raw)
   return {
-    ...state,
-    settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) },
+    state: { ...state, settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) } },
+    art: Array.isArray(raw.art) ? raw.art : [],
   }
+}
+
+export function parseBackup(text: string): AppState {
+  return readBackup(text).state
 }
 
 /* ------------------------------- PNG share -------------------------------- */

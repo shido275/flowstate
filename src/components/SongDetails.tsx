@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, Trash2, Upload, X } from 'lucide-react'
+import { ImageOff, ImagePlus, Trash2, Upload, X } from 'lucide-react'
 import type { CoverArt, Song } from '../types'
 import { uid } from '../types'
 import { deleteCoverBlob, putCoverBlob } from '../lib/storage'
 import { coverFromFile } from '../lib/cover'
 import { IconButton, Sheet } from './ui'
-import { useCoverUrl } from './SongArt'
+import { useCoverState } from './SongArt'
 
 interface Props {
   open: boolean
@@ -34,7 +34,7 @@ function readFields(song: Song): Record<FieldKey, string> {
 }
 
 export default function SongDetails({ open, song, onClose, onUpdateSong, onNotify }: Props) {
-  const url = useCoverUrl(song.cover)
+  const { url, missing } = useCoverState(song.cover)
   const fileRef = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<Record<FieldKey, string>>(() => readFields(song))
   const [busy, setBusy] = useState(false)
@@ -99,19 +99,35 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
 
       <div className="details-body">
         <div className="details-cover">
-          <div className={`details-art ${url ? 'has-art' : ''}`}>
-            {url ? <img src={url} alt="Cover art" /> : <ImagePlus size={22} strokeWidth={1.6} />}
+          <div className={`details-art ${url ? 'has-art' : ''} ${missing ? 'is-elsewhere' : ''}`}>
+            {url ? (
+              <img src={url} alt="Cover art" />
+            ) : missing ? (
+              <>
+                <ImageOff size={20} strokeWidth={1.6} />
+                <span>Elsewhere</span>
+              </>
+            ) : (
+              <ImagePlus size={22} strokeWidth={1.6} />
+            )}
           </div>
           <div className="details-cover-actions">
             <button className="ghost-btn sm" onClick={() => fileRef.current?.click()} disabled={busy}>
               <Upload size={13} /> {url ? 'Replace art' : 'Add cover art'}
             </button>
-            {url && (
+            {song.cover && (
               <button className="ghost-btn sm danger" onClick={clearCover} disabled={busy}>
                 <Trash2 size={13} /> Remove
               </button>
             )}
-            <p className="tool-note">A square image works best. It stays on this device.</p>
+            {missing ? (
+              <p className="tool-note">
+                This song’s art was added on another device, so there is no image here — cards and
+                exports show a placeholder until you add one.
+              </p>
+            ) : (
+              <p className="tool-note">A square image works best. It travels with this device’s backups.</p>
+            )}
           </div>
           <input
             ref={fileRef}
