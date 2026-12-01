@@ -15,6 +15,52 @@ permissions:
   contents: write
 
 jobs:
+  # Only the macOS job is expensive (a 225 MB universal build on a 10x-billed
+  # runner), so the changed paths are scoped before anything is queued. Windows
+  # and Android build from every push regardless; this decides whether the DMG
+  # is worth cutting for this commit.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The push event names the previous commit, so its history must be here.
+          fetch-depth: 0
+      - id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A release, or a run someone asked for by hand, is always the full path.
+          if [ "$EVENT" = "workflow_dispatch" ] || [ "$REF_TYPE" = "tag" ]; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A new branch reports an all-zero parent and there is nothing to compare
+          # against, so build rather than guess.
+          case "$BEFORE" in
+            ""|0000000000000000000000000000000000000000)
+              echo "desktop=true" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
+          if ! git diff --name-only "$BEFORE" HEAD > changed.txt; then
+            echo "::warning::Could not diff $BEFORE..HEAD; building every platform."
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat changed.txt
+          # The Electron shell, its packaging inputs, the dependency tree (a new
+          # Electron version) and this workflow are what can break a DMG. Ordinary
+          # source edits still get an installer and an APK from this same commit.
+          if grep -qE '^(electron/|build/|public/icons/|electron-builder\.yml$|package\.json$|package-lock\.json$|\.github/workflows/release\.yml$)' changed.txt; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
     # A dispatch is a dry run: it builds the installer and keeps it as a run
     # artifact, while every publish step below stays gated on a tag.
@@ -186,13 +232,13 @@ jobs:
   # waits on `android` because both jobs append to the same SHA256SUMS.txt: each
   # one downloads what the previous job uploaded before adding its own line.
   macos:
-    needs: android
-    # The universal DMG is two Electron builds merged (225 MB, ~40 billed macOS
-    # minutes on a 10x runner), so it is cut with a release instead of on every
-    # commit. Pushes to main still leave an installer and an APK in their run.
+    needs: [android, changes]
+    # Runs for a release, a manual run, and any push that touched the desktop
+    # shell or its packaging. An empty result means the `changes` job did not
+    # finish, which is not proof the DMG is unaffected: build instead of skip.
     if: >-
       always() && (needs.android.result == 'success' || needs.android.result == 'skipped') &&
-      (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+      needs.changes.outputs.desktop != 'false'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
