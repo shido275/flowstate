@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:electron": "tsc -p electron/tsconfig.json",
     "test": "vitest run",
-    "version:next": "node scripts/next-version.mjs",
+    "version:next": "node scripts/next-version.js",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "desktop": "npm run build && electron .",

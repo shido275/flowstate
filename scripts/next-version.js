@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * The version ladder a release walks. The owner's codephrase ("giv it", see
  * "Cutting a release" in README.md) cuts the next version in order: the last
@@ -7,11 +6,12 @@
  *
  *   1.0.2 -> 1.0.3     1.0.9 -> 1.1.0     1.9.9 -> 2.0.0
  *
- * `node scripts/next-version.mjs` prints the next version for the current
- * package.json; `--current` prints what is in the file now.
+ * `node scripts/next-version.js` prints the next version for the current
+ * package.json; `--current` prints what is in the file now. Plain ESM with no
+ * shebang on purpose: this file is imported by a test and by CI, and a shebang
+ * is the one thing about it that a transform might not strip.
  */
 import { readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
 
 export function nextVersion(version) {
   const parts = String(version).trim().split('.')
@@ -25,8 +25,9 @@ export function nextVersion(version) {
   throw new Error('The ladder ends at 9.9.9; raise the major by hand')
 }
 
-const invokedDirectly =
-  process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
+const invokedDirectly = (process.argv[1] ?? '')
+  .replace(/\\/g, '/')
+  .endsWith('/scripts/next-version.js')
 
 if (invokedDirectly) {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))

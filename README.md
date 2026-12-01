@@ -148,7 +148,7 @@ The codephrase for a release is **`giv it`**. When it appears, cut the next vers
 | `1.0.9` | `1.1.0` |
 | `1.9.9` | `2.0.0` |
 
-`npm run version:next` prints what the ladder produces from the current `package.json`; `scripts/next-version.mjs` is the only implementation of the rule and `scripts/next-version.test.mjs` pins the three carry cases. A release is the tag push, and nothing else:
+`npm run version:next` prints what the ladder produces from the current `package.json`; `scripts/next-version.js` is the only implementation of the rule and `scripts/next-version.test.ts` pins the three carry cases. A release is the tag push, and nothing else:
 
 ```bash
 npm version "$(npm run -s version:next)" --no-git-tag-version   # package.json and the lockfile

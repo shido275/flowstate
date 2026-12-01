@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { nextVersion } from './next-version.mjs'
+// @ts-expect-error - the release script is plain ESM and outside the app's tsconfig.
+import { nextVersion } from './next-version.js'
 
 describe('the release ladder', () => {
   it('adds one to the last digit', () => {
