@@ -75,12 +75,21 @@ describe('public share address', () => {
 })
 
 describe('invite preview', () => {
-  it('names the song and asks the reader to join it', () => {
-    expect(describeInvite({ title: 'Night Bus', artist: 'Shido' })).toBe(
+  it('names the song and the access the link grants', () => {
+    expect(describeInvite({ title: 'Night Bus', artist: 'Shido', role: 'editor' })).toBe(
       'Night Bus by Shido — an invitation to write on Flowstate.',
     )
-    expect(describeInvite({ title: 'Night Bus' })).toBe(
-      'Night Bus — an invitation to write on Flowstate.',
+    expect(describeInvite({ title: 'Night Bus', role: 'viewer' })).toBe(
+      'Night Bus — an invitation to read this song on Flowstate.',
+    )
+  })
+
+  it('never promises editing when the role is missing or unknown', () => {
+    expect(describeInvite({ title: 'Night Bus', artist: 'Shido' })).toBe(
+      'Night Bus by Shido — an invitation to join this song on Flowstate.',
+    )
+    expect(describeInvite({ title: 'Night Bus', role: 'some-new-role' })).toBe(
+      'Night Bus — an invitation to join this song on Flowstate.',
     )
   })
 

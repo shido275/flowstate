@@ -74,17 +74,28 @@ export function shareCardUrl(projectUrl: string, slug: string): string {
 export interface PreviewInvite {
   title?: unknown
   artist?: unknown
+  /** 'editor' or 'viewer'; anything else falls back to neutral copy. */
+  role?: unknown
 }
 
 /**
- * A pasted invite names the song, never its lyrics: the page is a door, and the
- * token that opens it is a capability the chat client does not need to quote.
+ * A pasted invite names the song and the access it grants, never its lyrics: the
+ * page is a door, and the token that opens it is a capability the chat client
+ * does not need to quote. A read-only link must not promise writing, so an
+ * unrecognized role asks the reader to join without saying what they will get.
  */
 export function describeInvite(invite: PreviewInvite, max = 180): string {
   const title = text(invite.title) || 'Untitled song'
   const artist = text(invite.artist)
   const named = artist ? `${title} by ${artist}` : title
-  return clip(`${named} — an invitation to write on Flowstate.`, max)
+  const role = text(invite.role)
+  const invitation =
+    role === 'editor'
+      ? 'an invitation to write on Flowstate.'
+      : role === 'viewer'
+        ? 'an invitation to read this song on Flowstate.'
+        : 'an invitation to join this song on Flowstate.'
+  return clip(`${named} — ${invitation}`, max)
 }
 
 /** Everything interpolated into the function's HTML goes through here. */

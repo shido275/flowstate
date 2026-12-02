@@ -40,6 +40,7 @@ interface PreviewImage {
 interface InviteSong {
   title?: string | null
   artist?: string | null
+  role?: string | null
 }
 
 interface PublishedSong {
@@ -212,8 +213,15 @@ async function invitePage(app: string, token: string): Promise<Response> {
   if (!invite) return notFound(app)
 
   const title = (invite.title ?? '').trim() || 'Untitled song'
+  const role = (invite.role ?? '').trim()
+  const invitation =
+    role === 'viewer'
+      ? 'You have been invited to read this song.'
+      : role === 'editor'
+        ? 'You have been invited to write on this song.'
+        : 'You have been invited to join this song.'
   const body = `<h1>${escapeHtml(title)}</h1>
-<p>You have been invited to write on this song.</p>
+<p>${invitation}</p>
 <p>Opening your invitation…</p>`
 
   return new Response(
