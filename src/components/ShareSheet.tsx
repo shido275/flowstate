@@ -53,6 +53,14 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   const [publicNote, setPublicNote] = useState<string | null>(null)
 
   const signedIn = cloud.stage === 'signed-in' && !cloud.otherAccount
+  // The list is the only place the sheet learns a role; the session owns the
+  // address that identifies this account in it.
+  const self = members.find(
+    (member) =>
+      member.email.trim() !== '' &&
+      member.email.trim().toLowerCase() === (cloud.email ?? '').trim().toLowerCase(),
+  )
+  const isOwner = self?.role === 'owner'
 
   useEffect(() => {
     if (!open) return
@@ -395,7 +403,8 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
               <p className="auth-note">
                 These links don’t expire. Anyone with one joins the song under that role after
                 signing in. Anyone who can edit the song can create a link; the link’s creator or
-                anyone who can edit the song can revoke it.
+                anyone who can edit the song can revoke it. Once someone joins, only the song’s
+                owner can remove them.
               </p>
             </div>
             {note && <p className="auth-note is-error">{note}</p>}
@@ -431,7 +440,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                       {member.email === cloud.email ? ' (you)' : ''}
                     </span>
                     <span className={`member-role is-${member.role}`}>{ROLE_LABEL[member.role]}</span>
-                    {member.role !== 'owner' && (
+                    {isOwner && member.role !== 'owner' && (
                       <button
                         className="icon-mini danger"
                         aria-label={`Remove ${member.email || 'collaborator'}`}
@@ -442,6 +451,13 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     )}
                   </div>
                 ))
+              )}
+              {self && (
+                <p className="auth-note">
+                  {isOwner
+                    ? 'As the owner, you can remove anyone from this song.'
+                    : 'Only the song’s owner can remove a collaborator.'}
+                </p>
               )}
             </div>
             <p className="auth-note">
