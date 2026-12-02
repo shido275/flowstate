@@ -93,7 +93,7 @@ export default function Teleprompter({ song, settings, onClose }: Props) {
 
       <div className="prompter-dock">
         <div className="prompter-bpm">
-          <span>{song.bpm} BPM</span>
+          <span>{song.key ? `${song.key} · ` : ''}{song.bpm} BPM</span>
           <em>{Math.round(speed * 100)}%</em>
         </div>
         <label className="prompter-range">

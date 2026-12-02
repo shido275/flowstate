@@ -385,7 +385,10 @@ export default function Home(props: Props) {
                 <p className="song-snippet">{snippetOf(song) || 'Tap to begin writing…'}</p>
                 <div className="card-foot">
                   <span>{lineCount(song)} bars</span>
-                  <span>{song.artist ? `${song.artist} · ` : ''}{song.genre} · {song.bpm} BPM</span>
+                  <span>
+                    {song.artist ? `${song.artist} · ` : ''}{song.genre} ·{' '}
+                    {song.key ? `${song.key} · ` : ''}{song.bpm} BPM
+                  </span>
                 </div>
                 {isTrash && (
                   <div className="trash-actions" onClick={(e) => e.stopPropagation()}>
