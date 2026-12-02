@@ -4,7 +4,6 @@ import {
   describeSong,
   escapeHtml,
   firstLines,
-  invitePageUrl,
   shareCardPath,
   shareCardUrl,
 } from '../../../supabase/functions/_shared/publicMeta'
@@ -96,14 +95,6 @@ describe('invite preview', () => {
     expect(description.endsWith('…')).toBe(true)
   })
 
-  it('builds the invited page from the project origin', () => {
-    expect(invitePageUrl('https://abcd.supabase.co/', 'abcdef0123456789')).toBe(
-      'https://abcd.supabase.co/functions/v1/song-page/invite/abcdef0123456789',
-    )
-    expect(invitePageUrl('https://x.test', 'a b/c')).toBe(
-      'https://x.test/functions/v1/song-page/invite/a%20b%2Fc',
-    )
-  })
 })
 
 describe('per-song preview card', () => {

@@ -1,31 +1,26 @@
 /**
  * The page a public link points at.
  *
- * A published song used to live at `#/s/<slug>`, and a fragment is never sent to
- * a server, so every link carried the site's own title and no image. This
- * function answers a real path instead: `/functions/v1/song-page/<slug>` (or
- * `?s=<slug>`) reads the whitelisted fields through `public_song` and returns a
- * small HTML document whose Open Graph tags name the song and quote its first
- * lines. The image is the song's own card when the publisher's device drew one
- * (`share/<slug>.png` in a public bucket) and the site-wide `og.png` when it did
- * not. A browser is then handed to the app's reader at `#/s/<slug>`; a chat
- * client only ever reads the tags.
+ * A published song also lives at `#/s/<slug>` in the app, but a fragment never
+ * reaches a server, so a chat client would see the site's own title and no
+ * image. This function answers a real path instead:
+ * `/functions/v1/song-page/<slug>` (or `/invite/<token>`) reads the whitelisted
+ * fields through `public_song` and returns a small HTML document whose Open
+ * Graph tags name the song and quote its first lines. The image is the song's
+ * own card when the publisher's device drew one (`share/<slug>.png` in a public
+ * bucket) and the site-wide `og.png` when it did not. A browser is then handed
+ * to the app's reader; a crawler only ever reads the tags.
  *
- * `song-page/invite/<token>` is the same treatment for an invite link: it names
- * the song the invitation is for, and keeps the token out of every tag a chat
- * client reads. The token travels only in the redirect that opens the app.
- *
- * Deploy it public so crawlers can reach it:
+ * `APP_ORIGIN` is required. The function runs on the Supabase origin, so it
+ * cannot infer where the app is served, and a built-in default would send a
+ * fork's readers — and its fallback image — to whoever wrote the default. Set it
+ * once per deployment, trailing slash optional:
  *
  *   supabase functions deploy song-page --no-verify-jwt
  *   supabase secrets set APP_ORIGIN=https://<user>.github.io/<repo>/
  */
 import { describeInvite, describeSong, escapeHtml, shareCardUrl } from '../_shared/publicMeta.ts'
 
-const APP_ORIGIN = (Deno.env.get('APP_ORIGIN') ?? 'https://shido275.github.io/flowstate/').replace(
-  /\/?$/,
-  '/',
-)
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/, '')
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 
@@ -33,17 +28,13 @@ const HTML = 'text/html; charset=utf-8'
 // Short enough that taking a page down is felt, long enough that a busy chat
 // does not hit the database for every render.
 const CACHE = 'public, max-age=300, stale-while-revalidate=600'
+const FALLBACK_ALT = 'Flowstate — lyrics worth sharing'
 
 interface PreviewImage {
   url: string
   width: number
   height: number
-}
-
-const FALLBACK_IMAGE: PreviewImage = {
-  url: `${APP_ORIGIN}og.png`,
-  width: 1200,
-  height: 630,
+  alt: string
 }
 
 interface InviteSong {
@@ -61,23 +52,46 @@ interface PublishedSong {
   sections?: { title?: string; lines?: { text?: string }[] }[]
 }
 
-function readerUrl(slug: string): string {
-  return `${APP_ORIGIN}#/s/${encodeURIComponent(slug)}`
+/**
+ * Where the app is served, normalized to end in `/`. Null when the deployment
+ * never set it, which is answered with a configuration error rather than a
+ * guessed origin.
+ */
+function appOrigin(): string | null {
+  const configured = (Deno.env.get('APP_ORIGIN') ?? '').trim()
+  if (!/^https?:\/\//i.test(configured)) return null
+  return configured.replace(/\/*$/, '/')
+}
+
+function fallbackImage(app: string): PreviewImage {
+  return { url: `${app}og.png`, width: 1200, height: 630, alt: FALLBACK_ALT }
+}
+
+function readerUrl(app: string, slug: string): string {
+  return `${app}#/s/${encodeURIComponent(slug)}`
+}
+
+function serverError(message: string): Response {
+  return new Response(message, {
+    status: 500,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+  })
 }
 
 function layout(options: {
+  app: string
   title: string
   description: string
-  canonical: string
+  /** The fetched address, or omitted on a page that should not be indexed. */
+  canonical?: string | null
   image: PreviewImage
-  imageAlt: string
   body: string
   refresh?: string | null
   /** An invite is a door, not an article. */
   type?: 'article' | 'website'
+  noindex?: boolean
 }): string {
-  const { title, description, canonical, image, imageAlt, body, refresh, type = 'article' } =
-    options
+  const { app, title, description, canonical, image, body, refresh, type = 'article' } = options
   const redirect = refresh
     ? `<script>location.replace(${JSON.stringify(refresh).replace(/</g, '\\u003c')})</script>`
     : ''
@@ -88,18 +102,19 @@ function layout(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
-<link rel="canonical" href="${escapeHtml(canonical)}">
-<link rel="icon" href="${APP_ORIGIN}icons/favicon-32.png">
+${canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}">` : ''}
+${options.noindex ? '<meta name="robots" content="noindex">' : ''}
+<link rel="icon" href="${escapeHtml(app)}icons/favicon-32.png">
 <meta property="og:type" content="${type}">
 <meta property="og:site_name" content="Flowstate">
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
-<meta property="og:url" content="${escapeHtml(canonical)}">
+${canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}">` : ''}
 <meta property="og:image" content="${escapeHtml(image.url)}">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="${image.width}">
 <meta property="og:image:height" content="${image.height}">
-<meta property="og:image:alt" content="${escapeHtml(imageAlt)}">
+<meta property="og:image:alt" content="${escapeHtml(image.alt)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escapeHtml(title)}">
 <meta name="twitter:description" content="${escapeHtml(description)}">
@@ -131,20 +146,34 @@ ${redirect}
 </html>`
 }
 
-async function publishedSong(slug: string): Promise<PublishedSong | null> {
-  if (!SUPABASE_URL || !ANON_KEY) return null
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_song`, {
+/**
+ * `public_song` and `public_invite` answer a missing row with a null body, so
+ * only that means "no such page". A 429 or 503 must not be cached as a 404, so
+ * every other failure is thrown and answered with a 500.
+ */
+async function rpc<T>(name: string, params: Record<string, unknown>): Promise<T | null> {
+  if (!SUPABASE_URL || !ANON_KEY) throw new Error('The Supabase connection is not configured.')
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: {
       apikey: ANON_KEY,
       authorization: `Bearer ${ANON_KEY}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ p_slug: slug }),
+    body: JSON.stringify(params),
   })
-  if (!response.ok) return null
+  if (!response.ok) throw new Error(`${name} answered ${response.status}`)
   const body = await response.json()
-  return body && typeof body === 'object' ? (body as PublishedSong) : null
+  return body && typeof body === 'object' ? (body as T) : null
+}
+
+function publishedSong(slug: string): Promise<PublishedSong | null> {
+  return rpc<PublishedSong>('public_song', { p_slug: slug })
+}
+
+/** Title and artist for a live invite token; `public_invite` returns nothing else. */
+function inviteSong(token: string): Promise<InviteSong | null> {
+  return rpc<InviteSong>('public_invite', { p_token: token })
 }
 
 /**
@@ -153,33 +182,16 @@ async function publishedSong(slug: string): Promise<PublishedSong | null> {
  * it from happening on every render; a card nobody can read is no card at all,
  * so anything but a 200 falls back.
  */
-async function previewImage(slug: string): Promise<PreviewImage> {
-  if (!SUPABASE_URL) return FALLBACK_IMAGE
+async function previewImage(app: string, slug: string, title: string): Promise<PreviewImage> {
+  if (!SUPABASE_URL) return fallbackImage(app)
   const url = shareCardUrl(SUPABASE_URL, slug)
   try {
     const head = await fetch(url, { method: 'HEAD' })
-    if (head.ok) return { url, width: 1080, height: 1080 }
+    if (head.ok) return { url, width: 1080, height: 1080, alt: `${title} — lyrics on Flowstate` }
   } catch {
     // A connection problem is not a missing card, but there is nothing to show.
   }
-  return FALLBACK_IMAGE
-}
-
-/** Title and artist for a live invite token; `public_invite` returns nothing else. */
-async function inviteSong(token: string): Promise<InviteSong | null> {
-  if (!SUPABASE_URL || !ANON_KEY) return null
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_invite`, {
-    method: 'POST',
-    headers: {
-      apikey: ANON_KEY,
-      authorization: `Bearer ${ANON_KEY}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ p_token: token }),
-  })
-  if (!response.ok) return null
-  const body = await response.json()
-  return body && typeof body === 'object' ? (body as InviteSong) : null
+  return fallbackImage(app)
 }
 
 /**
@@ -188,35 +200,31 @@ async function inviteSong(token: string): Promise<InviteSong | null> {
  * there, and a link that is dead reads like any other dead page. The redirect is
  * where the token is handed over, and it is not something a crawler quotes.
  */
-async function invitePage(token: string): Promise<Response> {
-  if (!token) return notFound(APP_ORIGIN)
+async function invitePage(app: string, token: string): Promise<Response> {
+  if (!token) return notFound(app)
 
-  let invite: InviteSong | null = null
+  let invite: InviteSong | null
   try {
     invite = await inviteSong(token)
   } catch {
-    return new Response('The invitation could not be read just now.', {
-      status: 500,
-      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
-    })
+    return serverError('The invitation could not be read just now.')
   }
-  if (!invite) return notFound(APP_ORIGIN)
+  if (!invite) return notFound(app)
 
   const title = (invite.title ?? '').trim() || 'Untitled song'
-  const description = describeInvite(invite)
   const body = `<h1>${escapeHtml(title)}</h1>
 <p>You have been invited to write on this song.</p>
 <p>Opening your invitation…</p>`
 
   return new Response(
     layout({
+      app,
       title: `${title} — an invitation on Flowstate`,
-      description,
-      canonical: APP_ORIGIN,
-      image: FALLBACK_IMAGE,
-      imageAlt: 'Flowstate — lyrics worth sharing',
+      description: describeInvite(invite),
+      canonical: app,
+      image: fallbackImage(app),
       body,
-      refresh: `${APP_ORIGIN}?invite=${encodeURIComponent(token)}`,
+      refresh: `${app}?invite=${encodeURIComponent(token)}`,
       type: 'website',
     }),
     {
@@ -227,78 +235,71 @@ async function invitePage(token: string): Promise<Response> {
   )
 }
 
-function notFound(canonical: string): Response {
+function notFound(app: string): Response {
   return new Response(
     layout({
+      app,
       title: 'This page isn’t available — Flowstate',
       description: 'The link may have been taken down, or it never existed.',
-      canonical,
-      image: FALLBACK_IMAGE,
-      imageAlt: 'Flowstate — lyrics worth sharing',
+      image: fallbackImage(app),
+      noindex: true,
       body: `<h1>This page isn’t available</h1>
 <p>The link may have been taken down, or it never existed. Ask the writer for a new one.</p>
-<p><a href="${APP_ORIGIN}">Open Flowstate</a></p>`,
+<p><a href="${escapeHtml(app)}">Open Flowstate</a></p>`,
     }),
     { status: 404, headers: { 'content-type': HTML, 'cache-control': 'no-store' } },
   )
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value).trim()
+  } catch {
+    // A malformed escape is just an address that names nothing.
+    return ''
+  }
+}
+
 Deno.serve(async (request) => {
+  const app = appOrigin()
+  if (!app) return serverError('song-page is not configured: set APP_ORIGIN to the app URL.')
+
   const url = new URL(request.url)
 
   const fromInvite = url.pathname.match(/song-page\/invite\/([^/]+)\/?$/)
-  if (fromInvite) {
-    let token = ''
-    try {
-      token = decodeURIComponent(fromInvite[1]).trim()
-    } catch {
-      // A malformed escape is just an address that names no invitation.
-      token = ''
-    }
-    return invitePage(token)
-  }
+  if (fromInvite) return invitePage(app, safeDecode(fromInvite[1]))
 
   const fromPath = url.pathname.match(/song-page\/([^/]+)\/?$/)
-  const raw = fromPath ? fromPath[1] : (url.searchParams.get('s') ?? '')
-  let slug = ''
-  try {
-    slug = decodeURIComponent(raw).trim()
-  } catch {
-    // A malformed escape is just an address that names no song.
-    slug = ''
-  }
+  const slug = safeDecode(fromPath?.[1] ?? '')
+  if (!slug) return notFound(app)
 
-  if (!slug) return notFound(url.origin + url.pathname)
-
-  let song: PublishedSong | null = null
+  let song: PublishedSong | null
   try {
     song = await publishedSong(slug)
   } catch {
     // A network problem should not become a crawlable 404; answer 500 and let
     // the client try again later.
-    return new Response('The page could not be read just now.', {
-      status: 500,
-      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
-    })
+    return serverError('The page could not be read just now.')
   }
-  if (!song) return notFound(url.href)
+  if (!song) return notFound(app)
 
   const title = (song.title ?? '').trim() || 'Untitled song'
   const description = describeSong(song)
-  const image = await previewImage(slug)
+  const image = await previewImage(app, slug, title)
   const body = `<h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(description)}</p>
-<p><a href="${escapeHtml(readerUrl(slug))}">Open the lyrics in Flowstate</a></p>`
+<p><a href="${escapeHtml(readerUrl(app, slug))}">Open the lyrics in Flowstate</a></p>`
 
   return new Response(
     layout({
+      app,
       title: `${title} — lyrics on Flowstate`,
       description,
-      canonical: url.href,
+      // Without tracking parameters: this is the address a crawler should keep.
+      canonical: url.origin + url.pathname,
       image,
-      imageAlt: `${title} — lyrics on Flowstate`,
       body,
-      refresh: readerUrl(slug),
+      refresh: readerUrl(app, slug),
     }),
     { status: 200, headers: { 'content-type': HTML, 'cache-control': CACHE } },
   )

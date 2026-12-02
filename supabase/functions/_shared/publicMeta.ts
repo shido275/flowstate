@@ -1,7 +1,7 @@
 /**
- * Text for link previews, shared by the site's own `index.html` fallback and the
- * `song-page` Edge Function. Pure string work on purpose: the function imports it
- * with Deno and the tests import it with Vite, so it must have no platform APIs.
+ * Text and addresses for the `song-page` Edge Function's link previews. Pure
+ * string work on purpose: the function imports it with Deno and the tests import
+ * it with Vite, so it must have no platform APIs.
  */
 
 export interface PreviewSong {
@@ -69,14 +69,6 @@ export function shareCardPath(slug: string): string {
 /** The public Storage address of a song's card, for an `og:image` tag. */
 export function shareCardUrl(projectUrl: string, slug: string): string {
   return `${projectUrl.replace(/\/+$/, '')}/storage/v1/object/public/${SHARE_CARD_BUCKET}/${encodeURIComponent(shareCardPath(slug))}`
-}
-
-/**
- * The preview page for an invite. Its path carries the token because that is
- * what the reader needs, and the page's metadata deliberately does not.
- */
-export function invitePageUrl(projectUrl: string, token: string): string {
-  return `${projectUrl.replace(/\/+$/, '')}/functions/v1/song-page/invite/${encodeURIComponent(token)}`
 }
 
 export interface PreviewInvite {

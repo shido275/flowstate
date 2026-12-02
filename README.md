@@ -175,7 +175,7 @@ The tag run of `.github/workflows/release.yml` publishes one GitHub release with
    supabase functions deploy song-page --no-verify-jwt
    supabase secrets set APP_ORIGIN=https://<user>.github.io/<repo>/
    ```
-   `APP_ORIGIN` is where the function sends a browser for the reader page and where it looks for `og.png`; it defaults to `https://shido275.github.io/flowstate/`. `public/og.png` is rendered from `og-card.html` at 1200×630 — open that file through the dev server and screenshot it if the card needs changing.
+   `APP_ORIGIN` is where the function sends a browser for the reader page and where it looks for `og.png`. It is required and has no built-in default: the function runs on the Supabase origin, so it cannot know where the app is served, and a default would send a fork's readers to whoever wrote it. Set it to your Pages URL or custom domain; a deployment without it answers 500 with a configuration message. `public/og.png` is rendered from `og-card.html` at 1200×630 — open that file through the dev server and screenshot it if the card needs changing. The app's own `index.html` preview names no host for the same reason, so a bare app link previews as text rather than pointing at the upstream image.
 
 The site lands at `https://<user>.github.io/<repo>/`.
 
