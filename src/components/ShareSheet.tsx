@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, ExternalLink, Globe, Link2, Share2, UserMinus, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, Globe, Link2, RefreshCw, Share2, UserMinus, X } from 'lucide-react'
 import type { Song } from '../types'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import {
@@ -41,10 +41,12 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   const [role, setRole] = useState<ShareRole>('editor')
   const [link, setLink] = useState<string | null>(null)
   const [slug, setSlug] = useState<string | null>(null)
+  const [stale, setStale] = useState(false)
   const [members, setMembers] = useState<SongMember[]>([])
   const [invites, setInvites] = useState<SongInvite[]>([])
   const [busy, setBusy] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [updating, setUpdating] = useState(false)
   const [copied, setCopied] = useState(false)
   const [publicCopied, setPublicCopied] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -57,6 +59,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     setLink(null)
     setCopied(false)
     setPublicCopied(false)
+    setStale(false)
     setNote(null)
     setPublicNote(null)
     if (!signedIn) return
@@ -70,9 +73,11 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
         if (alive) setNote(err instanceof Error ? err.message : 'Could not read who has access.')
       })
     void cloud.sharing
-      .slug(song.id)
-      .then((value) => {
-        if (alive) setSlug(value)
+      .status(song.id)
+      .then((page) => {
+        if (!alive) return
+        setSlug(page?.slug ?? null)
+        setStale(page?.stale ?? false)
       })
       .catch(() => {
         // The sheet still works; publishing reports its own error.
@@ -127,12 +132,13 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   }
 
   const publish = async () => {
-    if (publishing) return
+    if (publishing || updating) return
     setPublishing(true)
     setPublicNote(null)
     try {
       const value = await cloud.sharing.publish(song.id)
       setSlug(value)
+      setStale(false)
       onNotify('Public link created')
       try {
         await cloud.sharing.card(value, song)
@@ -149,7 +155,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   }
 
   const unpublish = async () => {
-    if (publishing) return
+    if (publishing || updating) return
     setPublishing(true)
     setPublicNote(null)
     try {
@@ -170,6 +176,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
         return
       }
       setSlug(null)
+      setStale(false)
       setPublicCopied(false)
       onNotify('Public page taken down')
       if (!cardGone) {
@@ -179,6 +186,29 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       setPublicNote(err instanceof Error ? err.message : 'The page could not be taken down.')
     } finally {
       setPublishing(false)
+    }
+  }
+
+  const updateShared = async () => {
+    if (!slug || publishing || updating) return
+    setUpdating(true)
+    setPublicNote(null)
+    try {
+      const value = await cloud.sharing.updateShared(song.id)
+      setSlug(value)
+      setStale(false)
+      setPublicCopied(false)
+      onNotify('Shared page updated')
+      try {
+        // The card is drawn from the lyric text, so it has to follow the copy.
+        await cloud.sharing.card(value, song)
+      } catch {
+        setPublicNote('The page is updated, but this device could not redraw its preview card.')
+      }
+    } catch (err) {
+      setPublicNote(err instanceof Error ? err.message : 'The shared page could not be updated.')
+    } finally {
+      setUpdating(false)
     }
   }
 
@@ -292,25 +322,43 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     <button className="ghost-btn sm" onClick={() => void sharePublic()}>
                       <Share2 size={13} /> Share…
                     </button>
+                    {stale && (
+                      <button
+                        className="ghost-btn sm"
+                        onClick={() => void updateShared()}
+                        disabled={publishing || updating}
+                      >
+                        <RefreshCw size={13} /> {updating ? 'Updating…' : 'Update shared copy'}
+                      </button>
+                    )}
                     <button
                       className="ghost-btn sm danger"
                       onClick={() => void unpublish()}
-                      disabled={publishing}
+                      disabled={publishing || updating}
                     >
                       {publishing ? 'Taking down…' : 'Take it down'}
                     </button>
                   </div>
+                  {stale && (
+                    <p className="auth-note">
+                      This song has changed since you published it. The page still shows the copy
+                      you froze — update it when you want people to see the new version.
+                    </p>
+                  )}
                   <p className="auth-note">
                     Anyone with this link reads the lyrics — no account, no editing — and a paste
-                    shows the song’s title and its own card. Anyone who can edit the song can publish
-                    it or take it down, and taking it down retires the link for good.
+                    shows the song’s title and its own card. The page is a copy frozen when you
+                    publish it, so later edits stay private until you update it. Anyone who can edit
+                    the song can publish, update or take it down, and taking it down retires the
+                    link for good.
                   </p>
                 </>
               ) : (
                 <>
                   <p className="auth-note">
                     A read-only page with the title, structure and lyrics. No account needed; voice
-                    takes and the beat stay out of it.
+                    takes and the beat stay out of it. It is a copy of the song as it is now — later
+                    edits stay private until you update it.
                   </p>
                   <button
                     className="primary-btn"

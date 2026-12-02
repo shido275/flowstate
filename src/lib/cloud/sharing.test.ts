@@ -3,9 +3,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   listInvites,
   publishSong,
-  publishedSlug,
+  publishedStatus,
   revokeInvite,
   unpublishSong,
+  updatePublicSong,
 } from './sharing'
 
 function fakeClient(parts: Record<string, unknown>): SupabaseClient {
@@ -31,22 +32,37 @@ describe('public links', () => {
     })
   })
 
-  it('reads whether a song is published', async () => {
-    const maybeSingle = vi.fn(async () => ({ data: { slug: 'abc123' }, error: null }))
-    const eq = vi.fn(() => ({ maybeSingle }))
-    const select = vi.fn(() => ({ eq }))
-    const from = vi.fn(() => ({ select }))
-    await expect(publishedSlug(fakeClient({ from }), 'song-1')).resolves.toBe('abc123')
-    expect(from).toHaveBeenCalledWith('song_publications')
+  it('reads whether a song is published and whether its copy is behind', async () => {
+    const rpc = vi.fn(async () => ({ data: [{ slug: 'abc123', stale: true }], error: null }))
+    await expect(publishedStatus(fakeClient({ rpc }), 'song-1')).resolves.toEqual({
+      slug: 'abc123',
+      stale: true,
+    })
+    expect(rpc).toHaveBeenCalledWith('published_status', { p_song: 'song-1' })
   })
 
   it('treats a song with no row as unpublished', async () => {
-    const maybeSingle = vi.fn(async () => ({ data: null, error: null }))
-    const eq = vi.fn(() => ({ maybeSingle }))
-    const select = vi.fn(() => ({ eq }))
-    await expect(
-      publishedSlug(fakeClient({ from: () => ({ select }) }), 'song-1'),
-    ).resolves.toBeNull()
+    const rpc = vi.fn(async () => ({ data: [], error: null }))
+    await expect(publishedStatus(fakeClient({ rpc }), 'song-1')).resolves.toBeNull()
+  })
+
+  it('treats a null stale flag as current, not stale', async () => {
+    const rpc = vi.fn(async () => ({ data: [{ slug: 'abc123', stale: null }], error: null }))
+    await expect(publishedStatus(fakeClient({ rpc }), 'song-1')).resolves.toEqual({
+      slug: 'abc123',
+      stale: false,
+    })
+  })
+
+  it('updates the frozen copy and returns its slug', async () => {
+    const rpc = vi.fn(async () => ({ data: 'abc123', error: null }))
+    await expect(updatePublicSong(fakeClient({ rpc }), 'song-1')).resolves.toBe('abc123')
+    expect(rpc).toHaveBeenCalledWith('update_public_song', { p_song: 'song-1' })
+  })
+
+  it('refuses an empty answer instead of claiming the page changed', async () => {
+    const rpc = vi.fn(async () => ({ data: null, error: null }))
+    await expect(updatePublicSong(fakeClient({ rpc }), 'song-1')).rejects.toThrow(/could not be updated/)
   })
 
   it('reports whether taking the page down worked', async () => {

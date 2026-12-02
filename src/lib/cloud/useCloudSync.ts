@@ -41,10 +41,12 @@ import {
   listInvites,
   listMembers,
   publishSong,
-  publishedSlug,
+  publishedStatus,
   removeMember as removeMemberRow,
   revokeInvite as revokeInviteRow,
   unpublishSong,
+  updatePublicSong,
+  type PublishedPage,
   type ShareRole,
   type SongInvite,
   type SongMember,
@@ -61,7 +63,10 @@ export interface CloudSharing {
   /** Publish a song read-only to anyone with the link; returns the slug. */
   publish: (songId: string) => Promise<string>
   unpublish: (songId: string) => Promise<boolean>
-  slug: (songId: string) => Promise<string | null>
+  /** The public page for a song, and whether its frozen copy is behind it. */
+  status: (songId: string) => Promise<PublishedPage | null>
+  /** Replace the frozen copy with the song as it is now; returns the slug. */
+  updateShared: (songId: string) => Promise<string>
   invites: (songId: string) => Promise<SongInvite[]>
   revokeInvite: (token: string) => Promise<boolean>
   /** Draw this song's own preview card and send it for a published slug. */
@@ -506,7 +511,8 @@ export function useCloudSync(
       remove: async (songId, memberId) => removeMemberRow(await requireClient(), songId, memberId),
       publish: async (songId) => publishSong(await requireClient(), songId),
       unpublish: async (songId) => unpublishSong(await requireClient(), songId),
-      slug: async (songId) => publishedSlug(await requireClient(), songId),
+      status: async (songId) => publishedStatus(await requireClient(), songId),
+      updateShared: async (songId) => updatePublicSong(await requireClient(), songId),
       invites: async (songId) => listInvites(await requireClient(), songId),
       revokeInvite: async (token) => revokeInviteRow(await requireClient(), token),
       card: async (slug, song) => {

@@ -64,19 +64,39 @@ export async function unpublishSong(client: SupabaseClient, songId: string): Pro
   return Boolean(data)
 }
 
-/** The song's public slug, or null when it is not published. */
-export async function publishedSlug(
+export interface PublishedPage {
+  slug: string
+  /** The frozen copy is behind the song, so the writer is offered an update. */
+  stale: boolean
+}
+
+/**
+ * Whether the song has a public page, and whether that page is still the copy
+ * its writer froze. The account compares the stored copy with the song, so only
+ * a change a reader could see counts as stale.
+ */
+export async function publishedStatus(
   client: SupabaseClient,
   songId: string,
-): Promise<string | null> {
-  const { data, error } = await client
-    .from('song_publications')
-    .select('slug')
-    .eq('song_id', songId)
-    .maybeSingle()
+): Promise<PublishedPage | null> {
+  const { data, error } = await client.rpc('published_status', { p_song: songId })
   if (error) throw error
-  const row = data as { slug?: string } | null
-  return row?.slug ?? null
+  const row = rows<{ slug: string; stale: boolean }>(data)[0]
+  return row ? { slug: row.slug, stale: Boolean(row.stale) } : null
+}
+
+/**
+ * Freeze the song's current state over its public copy, keeping the same link.
+ * Returns the slug so the caller can redraw the page's preview card.
+ */
+export async function updatePublicSong(
+  client: SupabaseClient,
+  songId: string,
+): Promise<string> {
+  const { data, error } = await client.rpc('update_public_song', { p_song: songId })
+  if (error) throw error
+  if (typeof data !== 'string' || !data) throw new Error('The shared page could not be updated.')
+  return data
 }
 
 export async function listInvites(
