@@ -252,7 +252,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     try {
       const done = await cloud.sharing.revokeInvite(invite.token)
       if (!done) {
-        setNote('Only someone who can edit this song can revoke a link.')
+        setNote('Only the link’s creator or someone who can edit this song can revoke it.')
         return
       }
       setInvites((list) => list.filter((item) => item.token !== invite.token))
@@ -403,7 +403,8 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
               )}
               <p className="auth-note">
                 These links don’t expire. Anyone with one joins the song under that role after
-                signing in. Anyone who can edit the song can create or revoke a link.
+                signing in. Anyone who can edit the song can create a link; the link’s creator or
+                anyone who can edit the song can revoke it.
               </p>
             </div>
             {note && <p className="auth-note is-error">{note}</p>}
