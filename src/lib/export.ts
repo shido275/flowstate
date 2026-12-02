@@ -488,6 +488,228 @@ export async function renderSongPng(song: Song, dark = false, square = false): P
   })
 }
 
+/**
+ * The 1200×630 card a link unfurl shows.
+ *
+ * A chat client crops a 1080 square to the 1.91:1 an unfurl uses, which removes
+ * the title line and the bottom of the lyrics. This draws at the shape the card
+ * is actually shown in: the wordmark and title in the top third, the opening
+ * lines below, and a fade where the copy runs out so no row is cut through. The
+ * square stays the export sheet's format.
+ */
+export async function renderShareCard(song: Song): Promise<Blob> {
+  await document.fonts.ready
+  const W = 1200
+  const H = 630
+  const pad = 72
+  const palette = PAPER.light
+  const rhymeColors = RHYME_PALETTE_LIGHT
+  const families = collectFamilies(
+    song.sections.flatMap((s) => s.lines.map((l) => l.text)),
+    'rap',
+  )
+
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')!
+  const lettered = ctx as CanvasRenderingContext2D & { letterSpacing?: string }
+
+  const cover = await loadCover(song)
+  const coverSize = cover ? 126 : 0
+  const coverX = W - pad - coverSize
+  const coverY = 122
+
+  ctx.fillStyle = palette.bg
+  ctx.fillRect(0, 0, W, H)
+  const glow = ctx.createRadialGradient(W * 0.14, 0, 40, W * 0.14, 0, H * 1.1)
+  glow.addColorStop(0, 'rgba(255,255,255,0.7)')
+  glow.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, W, H)
+
+  // The wordmark, at the square card's proportions.
+  ctx.save()
+  ctx.translate(pad, 46)
+  ctx.scale(0.86, 0.86)
+  ctx.fillStyle = palette.accent
+  ctx.beginPath()
+  ctx.moveTo(0, 12)
+  ctx.quadraticCurveTo(16, 0, 32, 10)
+  ctx.quadraticCurveTo(46, 18, 58, 8)
+  ctx.lineTo(58, 20)
+  ctx.quadraticCurveTo(44, 30, 30, 22)
+  ctx.quadraticCurveTo(16, 14, 0, 26)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = palette.ink
+  ctx.font = '600 30px Lora, Georgia, serif'
+  ctx.fillText('Flowstate', 74, 28)
+  ctx.restore()
+
+  lettered.letterSpacing = '3px'
+  ctx.fillStyle = palette.muted
+  ctx.font = '500 15px Inter, system-ui, sans-serif'
+  ctx.textAlign = 'right'
+  ctx.fillText('LYRICS', W - pad, 68)
+  ctx.textAlign = 'left'
+  lettered.letterSpacing = '0px'
+
+  if (cover) {
+    const square4 = (x: number, y: number, size: number, radius: number) => {
+      ctx.beginPath()
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, size, size, radius)
+      else ctx.rect(x, y, size, size)
+    }
+    ctx.save()
+    square4(coverX, coverY, coverSize, 24)
+    ctx.clip()
+    const scale = Math.max(coverSize / cover.image.width, coverSize / cover.image.height)
+    const drawW = cover.image.width * scale
+    const drawH = cover.image.height * scale
+    ctx.drawImage(
+      cover.image,
+      coverX + (coverSize - drawW) / 2,
+      coverY + (coverSize - drawH) / 2,
+      drawW,
+      drawH,
+    )
+    ctx.restore()
+    cover.release()
+    ctx.strokeStyle = palette.line
+    ctx.lineWidth = 1
+    square4(coverX + 0.5, coverY + 0.5, coverSize - 1, 24)
+    ctx.stroke()
+  }
+
+  // A long title steps down to fit three lines instead of pushing the lyrics
+  // out of the card.
+  const title = song.title.trim() || 'Untitled song'
+  const titleWidth = W - pad * 2 - (cover ? coverSize + 40 : 0)
+  const wrapTitle = (size: number) => {
+    ctx.font = `600 ${size}px Lora, Georgia, serif`
+    const lines: string[] = []
+    let current = ''
+    for (const word of title.split(/\s+/)) {
+      const next = current ? `${current} ${word}` : word
+      if (ctx.measureText(next).width > titleWidth && current) {
+        lines.push(current)
+        current = word
+      } else current = next
+    }
+    lines.push(current)
+    return lines
+  }
+  let titleSize = 48
+  let titleLines = wrapTitle(titleSize)
+  while (titleLines.length > 3 && titleSize > 34) {
+    titleSize -= 2
+    titleLines = wrapTitle(titleSize)
+  }
+  if (titleLines.length > 3) {
+    titleLines = titleLines.slice(0, 3)
+    titleLines[2] = `${titleLines[2]}…`
+  }
+  ctx.fillStyle = palette.ink
+  ctx.font = `600 ${titleSize}px Lora, Georgia, serif`
+  let titleY = 172
+  for (const line of titleLines) {
+    ctx.fillText(line, pad, titleY)
+    titleY += titleSize * 1.12
+  }
+
+  lettered.letterSpacing = '2px'
+  ctx.fillStyle = palette.muted
+  ctx.font = '500 14px Inter, system-ui, sans-serif'
+  const meta = [song.artist, song.album, song.genre, tempoTag(song), song.folder]
+    .filter(Boolean)
+    .join(' · ')
+    .toUpperCase()
+  ctx.fillText(meta, pad, titleY + 4)
+  lettered.letterSpacing = '0px'
+
+  const ruleY = titleY + 34
+  ctx.strokeStyle = palette.line
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(pad, ruleY)
+  ctx.lineTo(W - pad, ruleY)
+  ctx.stroke()
+
+  // The opening lines, colored the same way as the square card. When the song
+  // runs past the bottom, a fade closes the copy rather than cropping a row.
+  const lineSize = 27
+  const lineHeight = Math.round(lineSize * 1.5)
+  const bodyWidth = W - pad * 2
+  const bottom = H - 52
+  let y = ruleY + 64
+  let truncated = false
+
+  sections: for (const section of song.sections) {
+    const lines = section.lines.map((line) => line.text.trim()).filter(Boolean)
+    if (!lines.length) continue
+    if (y + lineHeight > bottom) {
+      truncated = true
+      break
+    }
+    lettered.letterSpacing = '2.4px'
+    ctx.fillStyle = palette.accent
+    ctx.font = '600 13px Inter, system-ui, sans-serif'
+    ctx.fillText(section.title.toUpperCase(), pad, y)
+    lettered.letterSpacing = '0px'
+    y += Math.round(lineSize * 1.5)
+    for (const text of lines) {
+      ctx.font = `400 ${lineSize}px Inter, system-ui, sans-serif`
+      const space = ctx.measureText(' ').width
+      const rows: PlacedWord[][] = []
+      let row: PlacedWord[] = []
+      let x = 0
+      for (const raw of text.split(/\s+/).filter(Boolean)) {
+        const core = raw.replace(/^[^\w\d']+|[^\w\d']+$/g, '')
+        const idx = familyColorIndex(analyzeWord(core), 'rap', families)
+        const color = idx === null ? palette.ink : rhymeColors[idx]
+        const width = ctx.measureText(raw).width
+        if (x > 0 && x + width > bodyWidth) {
+          rows.push(row)
+          row = []
+          x = 0
+        }
+        row.push({ text: raw, color, x, width })
+        x += width + space
+      }
+      rows.push(row)
+      for (const placed of rows) {
+        if (y + lineHeight > bottom) {
+          truncated = true
+          break sections
+        }
+        for (const word of placed) {
+          ctx.fillStyle = word.color
+          ctx.font = `400 ${lineSize}px Inter, system-ui, sans-serif`
+          ctx.fillText(word.text, pad + word.x, y)
+        }
+        y += lineHeight
+      }
+    }
+    y += Math.round(lineSize * 0.7)
+  }
+
+  if (truncated) {
+    const fade = ctx.createLinearGradient(0, H - 128, 0, H - 40)
+    fade.addColorStop(0, `${palette.bg}00`)
+    fade.addColorStop(1, palette.bg)
+    ctx.fillStyle = fade
+    ctx.fillRect(0, H - 128, W, 128)
+  }
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('Could not render the image.'))),
+      'image/png',
+    )
+  })
+}
+
 export async function downloadSongPng(song: Song, dark = false, square = false) {
   const blob = await renderSongPng(song, dark, square)
   downloadBlob(blob, `${safeName(song.title)}${square ? '-square' : ''}.png`)

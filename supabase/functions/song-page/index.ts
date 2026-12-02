@@ -188,7 +188,7 @@ async function previewImage(app: string, slug: string, title: string): Promise<P
   const url = shareCardUrl(SUPABASE_URL, slug)
   try {
     const head = await fetch(url, { method: 'HEAD' })
-    if (head.ok) return { url, width: 1080, height: 1080, alt: `${title} — lyrics on Flowstate` }
+    if (head.ok) return { url, width: 1200, height: 630, alt: `${title} — lyrics on Flowstate` }
   } catch {
     // A connection problem is not a missing card, but there is nothing to show.
   }

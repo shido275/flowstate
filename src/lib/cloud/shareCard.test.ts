@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { renderSongPng } from '../export'
+import { renderShareCard } from '../export'
 import { newSong } from '../../types'
 import { removeShareCard, uploadShareCard } from './shareCard'
 
 vi.mock('../export', () => ({
-  renderSongPng: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
+  renderShareCard: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
 }))
 
 function fakeClient(parts: Record<string, unknown>): SupabaseClient {
@@ -13,7 +13,7 @@ function fakeClient(parts: Record<string, unknown>): SupabaseClient {
 }
 
 describe('public preview cards', () => {
-  it('draws the square card and sends it under the slug', async () => {
+  it('draws the wide card and sends it under the slug', async () => {
     const upload = vi.fn(async () => ({ data: { path: 'a1b2c3.png' }, error: null }))
     const from = vi.fn(() => ({ upload, remove: vi.fn() }))
 
@@ -22,7 +22,7 @@ describe('public preview cards', () => {
     ).resolves.toBe('a1b2c3.png')
 
     expect(from).toHaveBeenCalledWith('share')
-    expect(renderSongPng).toHaveBeenCalledWith(expect.anything(), false, true)
+    expect(renderShareCard).toHaveBeenCalledWith(expect.anything())
     expect(upload).toHaveBeenCalledWith('a1b2c3.png', expect.any(Blob), {
       contentType: 'image/png',
       cacheControl: '3600',
