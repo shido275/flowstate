@@ -514,6 +514,26 @@ describe('take audio', () => {
       takes: [{ id: takeId, name: 'Take 1', duration: 9000, createdAt: 1 }],
     })
 
+  const withLineTake = (id: string, takeId: string, updatedAt = 100): Song =>
+    song(id, updatedAt, {
+      sections: [
+        {
+          id: 'sec-1',
+          kind: 'verse',
+          title: 'Verse 1',
+          target: 4,
+          lines: [
+            {
+              id: 'line-1',
+              text: 'a bar',
+              drafts: [],
+              takes: [{ id: takeId, name: 'Take 01', duration: 4000, createdAt: 1 }],
+            },
+          ],
+        },
+      ],
+    })
+
   function fakes() {
     const store = new Map<string, Blob>()
     const bucket = new Map<string, Blob>()
@@ -570,6 +590,26 @@ describe('take audio', () => {
     await harness(cloud, { songs: [withTake('a', 'take-1')] }, undefined, takes).engine.sync('full')
     expect(uploads).toEqual(['a/take-1'])
     expect(marked.has('take-1')).toBe(true)
+  })
+
+  it('copies a per-bar take up with the song, and clears it when the song is purged', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, marked, takes } = fakes()
+    store.set('line-take', new Blob(['bar'], { type: 'audio/wav' }))
+    const h = harness(cloud, { songs: [withLineTake('a', 'line-take')] }, undefined, takes)
+
+    await h.engine.sync('full')
+
+    expect(bucket.has('a/line-take')).toBe(true)
+    expect(marked.has('line-take')).toBe(true)
+
+    h.setState({
+      ...h.getState(),
+      songs: [{ ...withLineTake('a', 'line-take', 500), purgedAt: 500 }],
+    })
+    await h.engine.sync('push')
+
+    expect(bucket.has('a/line-take')).toBe(false)
   })
 
   it('leaves audio that only the account holds for play to fetch', async () => {

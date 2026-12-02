@@ -247,6 +247,13 @@ export async function storageInfo(): Promise<StorageInfo> {
     const meta = new Map<string, { name: string; songTitle: string }>()
     for (const song of loadState().songs) {
       for (const take of song.takes) meta.set(take.id, { name: take.name, songTitle: song.title })
+      for (const section of song.sections) {
+        for (const line of section.lines) {
+          for (const take of line.takes) {
+            meta.set(take.id, { name: take.name, songTitle: song.title })
+          }
+        }
+      }
     }
     for (const id of marked) {
       const bytes = sizes.get(id)

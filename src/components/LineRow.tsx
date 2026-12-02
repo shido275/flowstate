@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Bookmark, Layers, Mic, Play, Sparkles, Square, Trash2, X,
+  Bookmark, Layers, Loader2, Mic, Play, Sparkles, Square, Trash2, X,
 } from 'lucide-react'
-import type { Line, Settings, Song } from '../types'
+import type { Line, Settings, Song, Take } from '../types'
 import { uid } from '../types'
 import {
   analyzeWord, endWord, familyColorIndex, findRhymes, lineSyllables,
@@ -11,12 +11,20 @@ import {
 import { coWrite } from '../lib/analysis'
 import { createRecorder, type RecorderHandle } from '../lib/audio'
 import {
+  TAKE_UPLOADS_EVENT,
+  clearTakeUploadFailure,
   deleteTakeBlob,
   deviceId,
+  forgetDownloadedTake,
   getTakeBlob,
   putTakeBlob,
   requestPersistentStorage,
+  takeUploadFailure,
+  takeUploading,
+  type TakeUploadFailure,
 } from '../lib/storage'
+import { fetchTakeAudio, takeInAccount } from '../lib/cloud/takeAudio'
+import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { SyllableGlyph } from './ui'
 
 export interface WordTarget {
@@ -51,6 +59,7 @@ interface Props {
   onDelete: () => void
   onSaveToVault: () => void
   onNotify: (msg: string) => void
+  cloud: CloudControl
 }
 
 function useAutoSize(text: string, fontScale: number) {
@@ -83,7 +92,7 @@ export default function LineRow({
   line, index, sectionId, song, settings, families, prevText, schemeLetter,
   avgSyllables, maxSyllables, active, registerRef, onFocus, onChangeText,
   onUpdateLine, onSplit, onPasteLines, onDeleteEmpty, onNavigate, onOpenWord,
-  onDelete, onSaveToVault, onNotify,
+  onDelete, onSaveToVault, onNotify, cloud,
 }: Props) {
   const taRef = useAutoSize(line.text, settings.fontScale)
   const [draftsOpen, setDraftsOpen] = useState(false)
@@ -92,6 +101,12 @@ export default function LineRow({
   const [recording, setRecording] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [playingId, setPlayingId] = useState<string | null>(null)
+  // Audio that only the account holds is fetched on the first play; the row says
+  // what that wait is, and where each take's audio lives once it settles.
+  const [fetchingId, setFetchingId] = useState<string | null>(null)
+  const [accountTakes, setAccountTakes] = useState<Set<string>>(() => new Set())
+  const [uploading, setUploading] = useState<Set<string>>(() => new Set())
+  const [failures, setFailures] = useState<Record<string, TakeUploadFailure>>({})
   const [ghostIdx, setGhostIdx] = useState(0)
   const recorderRef = useRef<RecorderHandle | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -142,6 +157,24 @@ export default function LineRow({
     }
   }, [])
 
+  // Upload marks, in-flight sends and failures change while this pop is open,
+  // when a sync pass sends the line's takes, so read them again on each event.
+  useEffect(() => {
+    const refresh = () => {
+      setAccountTakes(new Set(line.takes.filter(takeInAccount).map((take) => take.id)))
+      setUploading(new Set(line.takes.filter((take) => takeUploading(take.id)).map((take) => take.id)))
+      const failed: Record<string, TakeUploadFailure> = {}
+      for (const take of line.takes) {
+        const failure = takeUploadFailure(take.id)
+        if (failure?.parked) failed[take.id] = failure
+      }
+      setFailures(failed)
+    }
+    refresh()
+    window.addEventListener(TAKE_UPLOADS_EVENT, refresh)
+    return () => window.removeEventListener(TAKE_UPLOADS_EVENT, refresh)
+  }, [line.takes])
+
   const stopPlayback = () => {
     audioRef.current?.pause()
     audioRef.current = null
@@ -172,7 +205,7 @@ export default function LineRow({
     const id = uid()
     try {
       await putTakeBlob(id, blob)
-      // Per-bar takes never leave this device, so this is the only copy there is.
+      // A take that lives only here is what the browser would evict first.
       void requestPersistentStorage()
       onUpdateLine({
         takes: [
@@ -187,31 +220,40 @@ export default function LineRow({
         ],
       })
       setTakesOpen(true)
-      onNotify('Take saved on this device')
+      onNotify('Take saved — it syncs with the song when you are signed in')
     } catch {
       onNotify('Could not save that take')
     }
   }
 
-  const playTake = async (takeId: string) => {
-    if (playingId === takeId) {
+  const playTake = async (take: Take) => {
+    if (playingId === take.id) {
       stopPlayback()
       return
     }
     stopPlayback()
-    const blob = await getTakeBlob(takeId)
+    // Audio recorded on another device arrives from the account on the first
+    // press of play, then stays cached beside the takes made here.
+    let blob = await getTakeBlob(take.id).catch(() => null)
     if (!blob) {
-      const take = line.takes.find((t) => t.id === takeId)
+      setFetchingId(take.id)
+      try {
+        blob = await fetchTakeAudio(song.id, take.id)
+      } finally {
+        setFetchingId(null)
+      }
+    }
+    if (!blob) {
       onNotify(
-        take?.device && take.device !== deviceId()
-          ? 'That take was recorded on another device, so its audio is not here'
+        take.device && take.device !== deviceId()
+          ? 'That take is still in your account — sign in and try again'
           : 'That audio is missing from this device',
       )
       return
     }
     const audio = new Audio(URL.createObjectURL(blob))
     audioRef.current = audio
-    setPlayingId(takeId)
+    setPlayingId(take.id)
     audio.onended = () => setPlayingId(null)
     audio.play().catch(() => onNotify('Could not play that take'))
   }
@@ -219,7 +261,18 @@ export default function LineRow({
   const removeTake = async (takeId: string) => {
     if (playingId === takeId) stopPlayback()
     await deleteTakeBlob(takeId).catch(() => undefined)
+    clearTakeUploadFailure(takeId)
+    forgetDownloadedTake(takeId)
     onUpdateLine({ takes: line.takes.filter((t) => t.id !== takeId) })
+  }
+
+  const retryUpload = (take: Take) => {
+    if (cloud.stage !== 'signed-in') {
+      onNotify('Sign in to send takes to your account')
+      return
+    }
+    onNotify('Sending that take again…')
+    void cloud.retryTakeUpload(take.id)
   }
 
   const saveDraft = () => {
@@ -439,36 +492,84 @@ export default function LineRow({
             <button className={`ghost-btn sm ${recording ? 'is-recording' : ''}`} onClick={toggleRecord}>
               {recording ? <><Square size={12} /> Stop &amp; save ({Math.floor(elapsed / 1000)}s)</> : <><Mic size={13} /> Record a take</>}
             </button>
-            {line.takes.length === 0 && <p className="pop-hint">Takes live on this device and stay attached to this bar.</p>}
-            {line.takes.map((take) => (
-              <div className="take-row" key={take.id}>
-                <button className="take-play" onClick={() => playTake(take.id)} aria-label="Play take">
-                  {playingId === take.id ? <Square size={11} /> : <Play size={12} />}
-                </button>
-                <input
-                  className="take-name"
-                  value={take.name}
-                  onChange={(e) =>
-                    onUpdateLine({
-                      takes: line.takes.map((t) => (t.id === take.id ? { ...t, name: e.target.value } : t)),
-                    })
-                  }
-                  aria-label="Take name"
-                />
-                <span className="take-time">{Math.round(take.duration / 1000)}s</span>
-                {take.device && take.device !== deviceId() && (
-                  <span
-                    className="take-origin"
-                    title="Recorded on another device; the audio stayed there"
-                  >
-                    elsewhere
-                  </span>
-                )}
-                <button className="icon-mini danger" onClick={() => removeTake(take.id)} aria-label="Delete take">
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            ))}
+            {line.takes.length === 0 && (
+              <p className="pop-hint">Takes stay attached to this bar and follow the song when you are signed in.</p>
+            )}
+            {line.takes.map((take) => {
+              // A take the account already holds is never described as a failed send.
+              const failure = accountTakes.has(take.id) ? undefined : failures[take.id]
+              return (
+                <div className="take-entry" key={take.id}>
+                  <div className="take-row">
+                    <button
+                      className="take-play"
+                      onClick={() => void playTake(take)}
+                      aria-label={fetchingId === take.id ? 'Fetching take audio' : 'Play take'}
+                    >
+                      {fetchingId === take.id ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : playingId === take.id ? (
+                        <Square size={11} />
+                      ) : (
+                        <Play size={12} />
+                      )}
+                    </button>
+                    <input
+                      className="take-name"
+                      value={take.name}
+                      onChange={(e) =>
+                        onUpdateLine({
+                          takes: line.takes.map((t) => (t.id === take.id ? { ...t, name: e.target.value } : t)),
+                        })
+                      }
+                      aria-label="Take name"
+                    />
+                    <span className="take-time">{Math.round(take.duration / 1000)}s</span>
+                    {fetchingId === take.id ? (
+                      <span className="take-origin is-fetching" aria-live="polite">
+                        <Loader2 size={10} className="spin" /> Fetching…
+                      </span>
+                    ) : uploading.has(take.id) ? (
+                      <span className="take-origin is-sending" aria-live="polite">
+                        <Loader2 size={10} className="spin" /> Sending…
+                      </span>
+                    ) : failure ? (
+                      <span
+                        className="take-origin is-failed"
+                        title={`Not in your account — ${failure.reason}`}
+                      >
+                        Upload failed
+                      </span>
+                    ) : accountTakes.has(take.id) ? (
+                      <span
+                        className="take-origin is-account"
+                        title="Saved to your account — plays on any device you sign in on"
+                      >
+                        In account
+                      </span>
+                    ) : (
+                      <span
+                        className="take-origin is-device"
+                        title="Only on this device — it uploads with the song once you are signed in and online"
+                      >
+                        This device
+                      </span>
+                    )}
+                    <button className="icon-mini danger" onClick={() => void removeTake(take.id)} aria-label="Delete take">
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                  {failure && (
+                    <p className="take-upload-note" role="status">
+                      <span>Upload failed — {failure.reason}.</span>
+                      <button className="link-btn" onClick={() => retryUpload(take)}>
+                        Retry now
+                      </button>
+                    </p>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

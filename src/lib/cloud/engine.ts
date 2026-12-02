@@ -237,7 +237,14 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     ? {
         deps: deps.takes,
         state: takeState,
-        files: (song) => (song.takes ?? []).map((take) => take.id),
+        // A per-bar take is audio just like a full pass, and lives under the same
+        // song in the same bucket, so it travels and gets cleared with the song.
+        files: (song) => [
+          ...(song.takes ?? []).map((take) => take.id),
+          ...song.sections.flatMap((section) =>
+            section.lines.flatMap((line) => (line.takes ?? []).map((take) => take.id)),
+          ),
+        ],
         active: (song) => !song.deletedAt && !song.purgedAt,
         path: takePath,
         isPath: isTakePath,

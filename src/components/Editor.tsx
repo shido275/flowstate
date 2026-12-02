@@ -742,6 +742,7 @@ export default function Editor({
                 <div className="lines">
                   {section.lines.map((line, index) => (
                     <LineRow
+                      cloud={cloud}
                       key={line.id}
                       line={line}
                       index={index}
