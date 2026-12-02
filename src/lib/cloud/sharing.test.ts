@@ -22,13 +22,16 @@ describe('public links', () => {
 
   it('refuses an empty answer instead of handing out a broken link', async () => {
     const rpc = vi.fn(async () => ({ data: null, error: null }))
-    await expect(publishSong(fakeClient({ rpc }), 'song-1')).rejects.toThrow(/public link/)
+    await expect(publishSong(fakeClient({ rpc }), 'song-1')).rejects.toThrow(/could not be shared/)
   })
 
   it('surfaces the account’s error', async () => {
-    const rpc = vi.fn(async () => ({ data: null, error: { message: 'You cannot publish this song' } }))
+    const rpc = vi.fn(async () => ({
+      data: null,
+      error: { message: 'You cannot share a page for this song' },
+    }))
     await expect(publishSong(fakeClient({ rpc }), 'song-1')).rejects.toEqual({
-      message: 'You cannot publish this song',
+      message: 'You cannot share a page for this song',
     })
   })
 

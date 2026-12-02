@@ -62,7 +62,7 @@ export function publicUrl(slug: string): string {
 export async function publishSong(client: SupabaseClient, songId: string): Promise<string> {
   const { data, error } = await client.rpc('publish_song', { p_song: songId })
   if (error) throw error
-  if (typeof data !== 'string' || !data) throw new Error('The public link could not be created.')
+  if (typeof data !== 'string' || !data) throw new Error('The public page could not be shared.')
   return data
 }
 

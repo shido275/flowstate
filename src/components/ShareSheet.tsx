@@ -139,7 +139,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       const value = await cloud.sharing.publish(song.id)
       setSlug(value)
       setStale(false)
-      onNotify('Public link created')
+      onNotify('Public page shared')
       try {
         await cloud.sharing.card(value, song)
       } catch {
@@ -148,7 +148,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
         setPublicNote('The link is live, but this device could not draw its preview card.')
       }
     } catch (err) {
-      setPublicNote(err instanceof Error ? err.message : 'The public link could not be created.')
+      setPublicNote(err instanceof Error ? err.message : 'The public page could not be shared.')
     } finally {
       setPublishing(false)
     }
@@ -341,15 +341,15 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                   </div>
                   {stale && (
                     <p className="auth-note">
-                      This song has changed since you published it. The page still shows the copy
-                      you froze — update it when you want people to see the new version.
+                      This song has changed since you shared it. The page still shows the copy you
+                      froze — update it when you want people to see the new version.
                     </p>
                   )}
                   <p className="auth-note">
                     Anyone with this link reads the lyrics — no account, no editing — and a paste
-                    shows the song’s title and its own card. The page is a copy frozen when you
-                    publish it, so later edits stay private until you update it. Anyone who can edit
-                    the song can publish, update or take it down, and taking it down retires the
+                    shows the song’s title and its own card. The page is a copy frozen when you share
+                    it, so later edits stay private until you update it. Anyone who can edit the song
+                    can share the page, update it or take it down, and taking it down retires the
                     link for good.
                   </p>
                 </>
@@ -365,7 +365,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     onClick={() => void publish()}
                     disabled={publishing}
                   >
-                    <Globe size={15} /> {publishing ? 'Publishing…' : 'Publish a public link'}
+                    <Globe size={15} /> {publishing ? 'Sharing…' : 'Share page'}
                   </button>
                 </>
               )}
