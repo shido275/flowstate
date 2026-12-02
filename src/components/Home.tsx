@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Cloud, CloudOff, Flame, Folder, ImageOff, ListFilter, Moon, MoreHorizontal, Music2, Pencil, Plus,
-  RotateCcw, Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
+  Cloud, CloudOff, ExternalLink, Flame, Folder, Globe, ImageOff, ListFilter, Moon, MoreHorizontal,
+  Music2, Pencil, Plus, RotateCcw, Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
 } from 'lucide-react'
 import type { Settings, Song, Genre } from '../types'
 import { DEFAULT_FOLDER, GENRE_LABELS, GENRE_OPTIONS, lineCount, todayKey } from '../types'
 import { formatRelative, greeting } from '../lib/storage'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
+import { publicUrl } from '../lib/cloud/sharing'
 import { BpmInput, IconButton, Sheet, WaveMark } from './ui'
 import { SongArt } from './SongArt'
 import SettingsSheet from './SettingsSheet'
@@ -76,6 +77,9 @@ export default function Home(props: Props) {
   const [editGroup, setEditGroup] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [armedDelete, setArmedDelete] = useState<string | null>(null)
+  const [published, setPublished] = useState<Record<string, string>>({})
+  const [armedTakeDown, setArmedTakeDown] = useState<string | null>(null)
+  const [takingDown, setTakingDown] = useState<string | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
 
   // A reset link signs you in; ask for the new password instead of leaving you
@@ -83,6 +87,30 @@ export default function Home(props: Props) {
   useEffect(() => {
     if (cloud.recovery) setCloudOpen(true)
   }, [cloud.recovery])
+
+  // The library is the one place that shows every song at once, so it asks for
+  // every live page in a single call rather than one per card.
+  useEffect(() => {
+    if (cloud.stage !== 'signed-in' || cloud.otherAccount) {
+      setPublished({})
+      return
+    }
+    let alive = true
+    void cloud.sharing
+      .published()
+      .then((list) => {
+        if (!alive) return
+        const next: Record<string, string> = {}
+        for (const page of list) next[page.songId] = page.slug
+        setPublished(next)
+      })
+      .catch(() => {
+        // Without the index the cards simply lose their marker; sharing still works.
+      })
+    return () => {
+      alive = false
+    }
+  }, [cloud.stage, cloud.otherAccount, cloud.sharing])
 
   // Purged songs are tombstones: they keep the library honest across devices but
   // never show up as a song again.
@@ -142,6 +170,38 @@ export default function Home(props: Props) {
     onDeleteFolder(name)
     setArmedDelete(null)
     if (filter === name) setFilter('all')
+  }
+
+  // Two taps, like deleting a song forever: taking a page down retires its link.
+  const takeDownPage = async (song: Song, slug: string) => {
+    if (takingDown) return
+    if (armedTakeDown !== song.id) {
+      setArmedTakeDown(song.id)
+      return
+    }
+    setArmedTakeDown(null)
+    setTakingDown(song.id)
+    try {
+      const result = await cloud.sharing.takeDown(song.id, slug)
+      if (!result.retired) {
+        onNotify('Only someone who can edit this song can take its page down.')
+        return
+      }
+      setPublished((current) => {
+        const next = { ...current }
+        delete next[song.id]
+        return next
+      })
+      onNotify(
+        result.cardRemoved
+          ? 'Public page taken down'
+          : 'Page taken down, but its preview card could not be removed',
+      )
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'The page could not be taken down.')
+    } finally {
+      setTakingDown(null)
+    }
   }
 
   const cloudLabel =
@@ -345,6 +405,7 @@ export default function Home(props: Props) {
         <div className="song-grid">
           {visible.map((song) => {
             const isTrash = !!song.deletedAt
+            const publishedSlug = isTrash ? null : published[song.id]
             return (
               <article
                 key={song.id}
@@ -383,6 +444,40 @@ export default function Home(props: Props) {
                   )}
                 </div>
                 <p className="song-snippet">{snippetOf(song) || 'Tap to begin writing…'}</p>
+                {publishedSlug && (
+                  <div
+                    className="published-row"
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    <span className="published-pill">
+                      <Globe size={12} /> Live page
+                    </span>
+                    <div className="published-actions">
+                      <a
+                        className="link-btn"
+                        href={publicUrl(publishedSlug)}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Open the public page for ${song.title || 'this song'}`}
+                      >
+                        <ExternalLink size={12} /> Open
+                      </a>
+                      <button
+                        className={`ghost-btn sm danger ${armedTakeDown === song.id ? 'is-armed' : ''}`}
+                        disabled={takingDown === song.id}
+                        onClick={() => void takeDownPage(song, publishedSlug)}
+                        aria-label={`Take down the public page for ${song.title || 'this song'}`}
+                      >
+                        {takingDown === song.id
+                          ? 'Taking down…'
+                          : armedTakeDown === song.id
+                            ? 'Confirm take down'
+                            : 'Take down'}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="card-foot">
                   <span>{lineCount(song)} bars</span>
                   <span>

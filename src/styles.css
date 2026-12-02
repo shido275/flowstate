@@ -532,6 +532,21 @@ input[type='range']::-moz-range-thumb {
 }
 .trash-actions { margin-top: 14px; display: flex; gap: 9px; flex-wrap: wrap; }
 
+.published-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-soft) 50%, transparent);
+}
+.published-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase;
+  color: var(--accent);
+}
+.published-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
 .menu-backdrop { position: fixed; inset: 0; z-index: 40; }
 .card-menu {
   position: absolute;

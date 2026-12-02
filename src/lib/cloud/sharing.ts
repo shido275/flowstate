@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { invitePageUrl } from '../../../supabase/functions/_shared/publicMeta'
 import { supabaseUrl } from './client'
+import { removeShareCard } from './shareCard'
 
 export type ShareRole = 'editor' | 'viewer'
 
@@ -70,6 +71,48 @@ export async function unpublishSong(client: SupabaseClient, songId: string): Pro
   const { data, error } = await client.rpc('unpublish_song', { p_song: songId })
   if (error) throw error
   return Boolean(data)
+}
+
+export interface PublishedSong {
+  songId: string
+  slug: string
+}
+
+export interface TakeDownResult {
+  /** The publication row is gone, so the link no longer opens. */
+  retired: boolean
+  /** The preview card was removed with it. */
+  cardRemoved: boolean
+}
+
+/** Every live page this account can see, for the library's live markers. */
+export async function publishedSongs(client: SupabaseClient): Promise<PublishedSong[]> {
+  const { data, error } = await client.rpc('my_publications')
+  if (error) throw error
+  return rows<{ song_id: string; slug: string }>(data).map((row) => ({
+    songId: row.song_id,
+    slug: row.slug,
+  }))
+}
+
+/**
+ * Take a page down: its card first, while the publication row still authorizes
+ * the delete, then the row itself. A card that cannot be removed does not block
+ * the takedown — the page is what readers open — but it is reported so the
+ * caller can say so.
+ */
+export async function takeDownSongPage(
+  client: SupabaseClient,
+  songId: string,
+  slug: string,
+): Promise<TakeDownResult> {
+  let cardRemoved = true
+  try {
+    await removeShareCard(client, slug)
+  } catch {
+    cardRemoved = false
+  }
+  return { retired: await unpublishSong(client, songId), cardRemoved }
 }
 
 export interface PublishedPage {

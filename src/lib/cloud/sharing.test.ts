@@ -3,8 +3,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   listInvites,
   publishSong,
+  publishedSongs,
   publishedStatus,
   revokeInvite,
+  takeDownSongPage,
   unpublishSong,
   updatePublicSong,
 } from './sharing'
@@ -72,6 +74,66 @@ describe('public links', () => {
     const rpc = vi.fn(async () => ({ data: true, error: null }))
     await expect(unpublishSong(fakeClient({ rpc }), 'song-1')).resolves.toBe(true)
     expect(rpc).toHaveBeenCalledWith('unpublish_song', { p_song: 'song-1' })
+  })
+})
+
+describe('the library’s live pages', () => {
+  it('reads every page the account can see in one call', async () => {
+    const rpc = vi.fn(async () => ({
+      data: [
+        { song_id: 'song-1', slug: 'abc123' },
+        { song_id: 'song-2', slug: 'def456' },
+      ],
+      error: null,
+    }))
+    await expect(publishedSongs(fakeClient({ rpc }))).resolves.toEqual([
+      { songId: 'song-1', slug: 'abc123' },
+      { songId: 'song-2', slug: 'def456' },
+    ])
+    expect(rpc).toHaveBeenCalledWith('my_publications')
+  })
+
+  it('accepts an empty index', async () => {
+    const rpc = vi.fn(async () => ({ data: [], error: null }))
+    await expect(publishedSongs(fakeClient({ rpc }))).resolves.toEqual([])
+  })
+})
+
+describe('taking a page down from a list', () => {
+  const client = (remove: ReturnType<typeof vi.fn>, rpc: ReturnType<typeof vi.fn>) =>
+    fakeClient({ storage: { from: () => ({ remove }) }, rpc })
+
+  it('removes the card before retiring the page', async () => {
+    const remove = vi.fn(async () => ({ data: [], error: null }))
+    const rpc = vi.fn(async () => ({ data: true, error: null }))
+
+    await expect(takeDownSongPage(client(remove, rpc), 'song-1', 'abc123')).resolves.toEqual({
+      retired: true,
+      cardRemoved: true,
+    })
+    expect(remove).toHaveBeenCalledWith(['abc123.png'])
+    expect(rpc).toHaveBeenCalledWith('unpublish_song', { p_song: 'song-1' })
+    expect(remove.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0])
+  })
+
+  it('still retires the page when the card cannot be removed', async () => {
+    const remove = vi.fn(async () => ({ data: null, error: { message: 'not allowed' } }))
+    const rpc = vi.fn(async () => ({ data: true, error: null }))
+
+    await expect(takeDownSongPage(client(remove, rpc), 'song-1', 'abc123')).resolves.toEqual({
+      retired: true,
+      cardRemoved: false,
+    })
+  })
+
+  it('reports a refusal to retire the page', async () => {
+    const remove = vi.fn(async () => ({ data: [], error: null }))
+    const rpc = vi.fn(async () => ({ data: false, error: null }))
+
+    await expect(takeDownSongPage(client(remove, rpc), 'song-1', 'abc123')).resolves.toEqual({
+      retired: false,
+      cardRemoved: true,
+    })
   })
 })
 

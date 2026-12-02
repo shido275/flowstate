@@ -155,23 +155,14 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   }
 
   const unpublish = async () => {
-    if (publishing || updating) return
+    if (!slug || publishing || updating) return
     setPublishing(true)
     setPublicNote(null)
     try {
-      // The bucket checks the publication row to prove this account may delete
-      // the card, so the card goes first — a card left behind would keep the
-      // lyrics readable from a link that no longer opens.
-      let cardGone = true
-      if (slug) {
-        try {
-          await cloud.sharing.removeCard(slug)
-        } catch {
-          cardGone = false
-        }
-      }
-      const done = await cloud.sharing.unpublish(song.id)
-      if (!done) {
+      // The card goes first, while the publication row still authorizes its
+      // delete; takeDown reports whether that half worked.
+      const result = await cloud.sharing.takeDown(song.id, slug)
+      if (!result.retired) {
         setPublicNote('Only someone who can edit this song can take its public page down.')
         return
       }
@@ -179,7 +170,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       setStale(false)
       setPublicCopied(false)
       onNotify('Public page taken down')
-      if (!cardGone) {
+      if (!result.cardRemoved) {
         setPublicNote('The page is down, but its preview card could not be removed from the account.')
       }
     } catch (err) {

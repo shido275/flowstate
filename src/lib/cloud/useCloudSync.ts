@@ -19,7 +19,7 @@ import {
   takeUploaded,
 } from '../storage'
 import { downloadCover, listCoverPaths, removeCovers, uploadCover } from './covers'
-import { removeShareCard, uploadShareCard } from './shareCard'
+import { uploadShareCard } from './shareCard'
 import {
   downloadTakeAudio,
   listTakePaths,
@@ -41,12 +41,16 @@ import {
   listInvites,
   listMembers,
   publishSong,
+  publishedSongs,
   publishedStatus,
   removeMember as removeMemberRow,
   revokeInvite as revokeInviteRow,
+  takeDownSongPage,
   unpublishSong,
   updatePublicSong,
   type PublishedPage,
+  type PublishedSong,
+  type TakeDownResult,
   type ShareRole,
   type SongInvite,
   type SongMember,
@@ -71,8 +75,10 @@ export interface CloudSharing {
   revokeInvite: (token: string) => Promise<boolean>
   /** Draw this song's own preview card and send it for a published slug. */
   card: (slug: string, song: Song) => Promise<void>
-  /** Delete that card. Run before unpublishing, while the link still exists. */
-  removeCard: (slug: string) => Promise<void>
+  /** Every live page this account can see, for the library's live markers. */
+  published: () => Promise<PublishedSong[]>
+  /** Retire a page and its card, keeping the same order as the Share sheet. */
+  takeDown: (songId: string, slug: string) => Promise<TakeDownResult>
 }
 
 export interface CloudControl {
@@ -518,9 +524,8 @@ export function useCloudSync(
       card: async (slug, song) => {
         await uploadShareCard(await requireClient(), slug, song)
       },
-      removeCard: async (slug) => {
-        await removeShareCard(await requireClient(), slug)
-      },
+      published: async () => publishedSongs(await requireClient()),
+      takeDown: async (songId, slug) => takeDownSongPage(await requireClient(), songId, slug),
     }),
     [requireClient],
   )
