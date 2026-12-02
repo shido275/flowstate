@@ -25,9 +25,9 @@ const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/, '')
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 
 const HTML = 'text/html; charset=utf-8'
-// Short enough that taking a page down is felt, long enough that a busy chat
-// does not hit the database for every render.
-const CACHE = 'public, max-age=300, stale-while-revalidate=600'
+// Short enough that taking a page down is felt almost at once; a takedown also
+// deletes the card, and both caches now expire within the minute.
+const CACHE = 'public, max-age=60, stale-while-revalidate=120'
 const FALLBACK_ALT = 'Flowstate — lyrics worth sharing'
 
 interface PreviewImage {

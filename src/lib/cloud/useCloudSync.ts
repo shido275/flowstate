@@ -45,12 +45,10 @@ import {
   publishedStatus,
   removeMember as removeMemberRow,
   revokeInvite as revokeInviteRow,
-  takeDownSongPage,
   unpublishSong,
   updatePublicSong,
   type PublishedPage,
   type PublishedSong,
-  type TakeDownResult,
   type ShareRole,
   type SongInvite,
   type SongMember,
@@ -77,8 +75,8 @@ export interface CloudSharing {
   card: (slug: string, song: Song) => Promise<void>
   /** Every live page this account can see, for the library's live markers. */
   published: () => Promise<PublishedSong[]>
-  /** Retire a page and its card, keeping the same order as the Share sheet. */
-  takeDown: (songId: string, slug: string) => Promise<TakeDownResult>
+  /** Retire a page; the server removes its card in the same transaction. */
+  takeDown: (songId: string) => Promise<boolean>
 }
 
 export interface CloudControl {
@@ -525,7 +523,7 @@ export function useCloudSync(
         await uploadShareCard(await requireClient(), slug, song)
       },
       published: async () => publishedSongs(await requireClient()),
-      takeDown: async (songId, slug) => takeDownSongPage(await requireClient(), songId, slug),
+      takeDown: async (songId) => unpublishSong(await requireClient(), songId),
     }),
     [requireClient],
   )

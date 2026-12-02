@@ -173,7 +173,7 @@ export default function Home(props: Props) {
   }
 
   // Two taps, like deleting a song forever: taking a page down retires its link.
-  const takeDownPage = async (song: Song, slug: string) => {
+  const takeDownPage = async (song: Song) => {
     if (takingDown) return
     if (armedTakeDown !== song.id) {
       setArmedTakeDown(song.id)
@@ -182,8 +182,8 @@ export default function Home(props: Props) {
     setArmedTakeDown(null)
     setTakingDown(song.id)
     try {
-      const result = await cloud.sharing.takeDown(song.id, slug)
-      if (!result.retired) {
+      const retired = await cloud.sharing.takeDown(song.id)
+      if (!retired) {
         onNotify('Only someone who can edit this song can take its page down.')
         return
       }
@@ -192,11 +192,7 @@ export default function Home(props: Props) {
         delete next[song.id]
         return next
       })
-      onNotify(
-        result.cardRemoved
-          ? 'Public page taken down'
-          : 'Page taken down, but its preview card could not be removed',
-      )
+      onNotify('Public page taken down')
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'The page could not be taken down.')
     } finally {
@@ -466,7 +462,7 @@ export default function Home(props: Props) {
                       <button
                         className={`ghost-btn sm danger ${armedTakeDown === song.id ? 'is-armed' : ''}`}
                         disabled={takingDown === song.id}
-                        onClick={() => void takeDownPage(song, publishedSlug)}
+                        onClick={() => void takeDownPage(song)}
                         aria-label={`Take down the public page for ${song.title || 'this song'}`}
                       >
                         {takingDown === song.id

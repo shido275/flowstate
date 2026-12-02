@@ -11,6 +11,8 @@ import { SHARE_CARD_BUCKET, shareCardPath } from '../../../supabase/functions/_s
  * title and lower lyrics a 1.91:1 crop removes — and sent to a public bucket at
  * `<slug>.png`. The `song-page` function points `og:image` at that address, and
  * keeps the site-wide card for a song whose device never managed to draw one.
+ * The card is not deleted from here: `unpublish_song` removes it in the same
+ * transaction as the page, so a takedown cannot half-finish on a dying client.
  */
 
 export async function uploadShareCard(
@@ -22,23 +24,12 @@ export async function uploadShareCard(
   const path = shareCardPath(slug)
   const { error } = await client.storage.from(SHARE_CARD_BUCKET).upload(path, blob, {
     contentType: 'image/png',
-    // A slug is minted once, so the card behind it rarely changes; an hour is
-    // long enough for a busy chat and short enough to see a republish.
-    cacheControl: '3600',
+    // A retired page must stop serving its lyrics promptly, so the card is
+    // cached for a minute — long enough for a chat client's fetch, short enough
+    // that a takedown is felt.
+    cacheControl: '60',
     upsert: true,
   })
   if (error) throw error
   return path
-}
-
-/**
- * Taking a page down takes its card with it.
- *
- * Called before the publication row is deleted, because the bucket's policy
- * proves the right to delete through that row: a card left behind would keep
- * serving the lyrics from a link that no longer opens.
- */
-export async function removeShareCard(client: SupabaseClient, slug: string): Promise<void> {
-  const { error } = await client.storage.from(SHARE_CARD_BUCKET).remove([shareCardPath(slug)])
-  if (error) throw error
 }

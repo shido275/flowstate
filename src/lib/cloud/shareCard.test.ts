@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { renderShareCard } from '../export'
 import { newSong } from '../../types'
-import { removeShareCard, uploadShareCard } from './shareCard'
+import { uploadShareCard } from './shareCard'
 
 vi.mock('../export', () => ({
   renderShareCard: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
@@ -25,7 +25,7 @@ describe('public preview cards', () => {
     expect(renderShareCard).toHaveBeenCalledWith(expect.anything())
     expect(upload).toHaveBeenCalledWith('a1b2c3.png', expect.any(Blob), {
       contentType: 'image/png',
-      cacheControl: '3600',
+      cacheControl: '60',
       upsert: true,
     })
   })
@@ -40,24 +40,5 @@ describe('public preview cards', () => {
     await expect(
       uploadShareCard(fakeClient({ storage: { from } }), 'a1b2c3', newSong()),
     ).rejects.toEqual({ message: 'new row violates row-level security policy' })
-  })
-
-  it('removes the card by the path it wrote', async () => {
-    const remove = vi.fn(async () => ({ data: [], error: null }))
-    const from = vi.fn(() => ({ remove, upload: vi.fn() }))
-
-    await removeShareCard(fakeClient({ storage: { from } }), 'a1b2c3')
-
-    expect(from).toHaveBeenCalledWith('share')
-    expect(remove).toHaveBeenCalledWith(['a1b2c3.png'])
-  })
-
-  it('reports a removal the account refuses', async () => {
-    const remove = vi.fn(async () => ({ data: null, error: { message: 'not allowed' } }))
-    const from = vi.fn(() => ({ remove, upload: vi.fn() }))
-
-    await expect(removeShareCard(fakeClient({ storage: { from } }), 'a1b2c3')).rejects.toEqual({
-      message: 'not allowed',
-    })
   })
 })

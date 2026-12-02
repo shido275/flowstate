@@ -171,10 +171,8 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     setPublishing(true)
     setPublicNote(null)
     try {
-      // The card goes first, while the publication row still authorizes its
-      // delete; takeDown reports whether that half worked.
-      const result = await cloud.sharing.takeDown(song.id, slug)
-      if (!result.retired) {
+      const retired = await cloud.sharing.takeDown(song.id)
+      if (!retired) {
         setPublicNote('Only someone who can edit this song can take its public page down.')
         return
       }
@@ -182,9 +180,6 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       setStale(false)
       setPublicCopied(false)
       onNotify('Public page taken down')
-      if (!result.cardRemoved) {
-        setPublicNote('The page is down, but its preview card could not be removed from the account.')
-      }
     } catch (err) {
       setPublicNote(err instanceof Error ? err.message : 'The page could not be taken down.')
     } finally {
