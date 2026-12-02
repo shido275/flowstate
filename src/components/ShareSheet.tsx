@@ -31,6 +31,8 @@ const INVITE_ROLE_LABEL: Record<ShareRole, string> = {
   viewer: 'Read only',
 }
 
+type PendingAction = 'invite' | 'publish' | 'update' | 'takeDown'
+
 function when(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return 'recently'
@@ -44,9 +46,9 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   const [stale, setStale] = useState(false)
   const [members, setMembers] = useState<SongMember[]>([])
   const [invites, setInvites] = useState<SongInvite[]>([])
-  const [busy, setBusy] = useState(false)
-  const [publishing, setPublishing] = useState(false)
-  const [updating, setUpdating] = useState(false)
+  // One mutating action at a time: the label and the disabled state both read
+  // this, so they cannot disagree about which request is in flight.
+  const [pending, setPending] = useState<PendingAction | null>(null)
   const [copied, setCopied] = useState(false)
   const [publicCopied, setPublicCopied] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -65,6 +67,17 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   // down (`can_edit_song`). Until the member list names this account, the sheet
   // offers no edit action rather than one that will be refused.
   const canEdit = self?.role === 'owner' || self?.role === 'editor'
+
+  // The sheet is keyed by song id where it is rendered; this repeats the reset
+  // inside it so a future caller cannot show another song's slug, members or
+  // links even if the key is dropped.
+  useEffect(() => {
+    setSlug(null)
+    setStale(false)
+    setMembers([])
+    setInvites([])
+    setLink(null)
+  }, [song.id])
 
   useEffect(() => {
     if (!open) return
@@ -108,8 +121,8 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   }, [open, signedIn, song.id, cloud.sharing])
 
   const createLink = async () => {
-    if (busy) return
-    setBusy(true)
+    if (pending) return
+    setPending('invite')
     setNote(null)
     try {
       const token = await cloud.sharing.createInvite(song.id, role)
@@ -128,7 +141,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'The invite link could not be created.')
     } finally {
-      setBusy(false)
+      setPending(null)
     }
   }
 
@@ -144,8 +157,8 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
   }
 
   const publish = async () => {
-    if (publishing || updating) return
-    setPublishing(true)
+    if (pending) return
+    setPending('publish')
     setPublicNote(null)
     try {
       const value = await cloud.sharing.publish(song.id)
@@ -162,13 +175,13 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     } catch (err) {
       setPublicNote(err instanceof Error ? err.message : 'The public page could not be shared.')
     } finally {
-      setPublishing(false)
+      setPending(null)
     }
   }
 
   const unpublish = async () => {
-    if (!slug || publishing || updating) return
-    setPublishing(true)
+    if (!slug || pending) return
+    setPending('takeDown')
     setPublicNote(null)
     try {
       const retired = await cloud.sharing.takeDown(song.id)
@@ -183,13 +196,13 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     } catch (err) {
       setPublicNote(err instanceof Error ? err.message : 'The page could not be taken down.')
     } finally {
-      setPublishing(false)
+      setPending(null)
     }
   }
 
   const updateShared = async () => {
-    if (!slug || publishing || updating) return
-    setUpdating(true)
+    if (!slug || pending) return
+    setPending('update')
     setPublicNote(null)
     try {
       const value = await cloud.sharing.updateShared(song.id)
@@ -206,7 +219,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     } catch (err) {
       setPublicNote(err instanceof Error ? err.message : 'The shared page could not be updated.')
     } finally {
-      setUpdating(false)
+      setPending(null)
     }
   }
 
@@ -324,18 +337,19 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                       <button
                         className="ghost-btn sm"
                         onClick={() => void updateShared()}
-                        disabled={publishing || updating}
+                        disabled={pending !== null}
                       >
-                        <RefreshCw size={13} /> {updating ? 'Updating…' : 'Update shared copy'}
+                        <RefreshCw size={13} />{' '}
+                        {pending === 'update' ? 'Updating…' : 'Update shared copy'}
                       </button>
                     )}
                     {canEdit && (
                       <button
                         className="ghost-btn sm danger"
                         onClick={() => void unpublish()}
-                        disabled={publishing || updating}
+                        disabled={pending !== null}
                       >
-                        {publishing ? 'Taking down…' : 'Take it down'}
+                        {pending === 'takeDown' ? 'Taking down…' : 'Take it down'}
                       </button>
                     )}
                   </div>
@@ -364,9 +378,9 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     <button
                       className="primary-btn"
                       onClick={() => void publish()}
-                      disabled={publishing}
+                      disabled={pending !== null}
                     >
-                      <Globe size={15} /> {publishing ? 'Sharing…' : 'Share page'}
+                      <Globe size={15} /> {pending === 'publish' ? 'Sharing…' : 'Share page'}
                     </button>
                   ) : (
                     <p className="auth-note">
@@ -391,8 +405,12 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     ]}
                     ariaLabel="Invite role"
                   />
-                  <button className="ghost-btn" onClick={() => void createLink()} disabled={busy}>
-                    <Link2 size={15} /> {busy ? 'Creating…' : 'Create an invite link'}
+                  <button
+                    className="ghost-btn"
+                    onClick={() => void createLink()}
+                    disabled={pending !== null}
+                  >
+                    <Link2 size={15} /> {pending === 'invite' ? 'Creating…' : 'Create an invite link'}
                   </button>
                 </>
               )}

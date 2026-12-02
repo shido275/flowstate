@@ -932,6 +932,7 @@ export default function Editor({
       />
 
       <ShareSheet
+        key={song.id}
         open={shareOpen}
         song={song}
         cloud={cloud}
