@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Headphones, Mic, Play, Square, Timer, Trash2, X } from 'lucide-react'
+import { Headphones, Loader2, Mic, Play, Square, Timer, Trash2, X } from 'lucide-react'
 import type { Settings, Song, Take } from '../types'
 import { uid } from '../types'
 import {
@@ -10,9 +10,15 @@ import {
   type RecorderHandle,
 } from '../lib/audio'
 import { beatAddress } from '../lib/beatSources'
-import { deleteTakeBlob, deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
+import {
+  TAKE_UPLOADS_EVENT,
+  deleteTakeBlob,
+  deviceId,
+  getTakeBlob,
+  putTakeBlob,
+} from '../lib/storage'
 import { beatSource, warmBeat } from '../lib/beatAudio'
-import { fetchTakeAudio } from '../lib/cloud/takeAudio'
+import { fetchTakeAudio, takeInAccount } from '../lib/cloud/takeAudio'
 import { IconButton, Sheet, Switch } from './ui'
 
 interface Props {
@@ -29,6 +35,10 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
   const [countdown, setCountdown] = useState<number | null>(null)
   const [elapsed, setElapsed] = useState(0)
   const [playingId, setPlayingId] = useState<string | null>(null)
+  // Pressing play on audio that never came to this device downloads it first;
+  // the row says what that wait is.
+  const [fetchingId, setFetchingId] = useState<string | null>(null)
+  const [accountTakes, setAccountTakes] = useState<Set<string>>(() => new Set())
   const [useCountIn, setUseCountIn] = useState(true)
   const [withBeat, setWithBeat] = useState(true)
   const recorderRef = useRef<RecorderHandle | null>(null)
@@ -48,6 +58,16 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     return () => window.clearInterval(timer)
   }, [recording])
 
+  // The upload marks change while this sheet is open, when a sync pass sends a
+  // take, so the list reads them again rather than keeping the first answer.
+  useEffect(() => {
+    const refresh = () =>
+      setAccountTakes(new Set(song.takes.filter(takeInAccount).map((take) => take.id)))
+    refresh()
+    window.addEventListener(TAKE_UPLOADS_EVENT, refresh)
+    return () => window.removeEventListener(TAKE_UPLOADS_EVENT, refresh)
+  }, [song.takes])
+
   useEffect(() => {
     if (!open) {
       recorderRef.current?.cancel()
@@ -63,6 +83,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
       setRecording(false)
       setCountdown(null)
       setPlayingId(null)
+      setFetchingId(null)
     }
   }, [open])
 
@@ -232,7 +253,14 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     // Audio recorded elsewhere arrives from the account on the first press of
     // play, then stays cached beside the local takes.
     let blob = await getTakeBlob(take.id).catch(() => null)
-    if (!blob) blob = await fetchTakeAudio(song.id, take.id)
+    if (!blob) {
+      setFetchingId(take.id)
+      try {
+        blob = await fetchTakeAudio(song.id, take.id)
+      } finally {
+        setFetchingId(null)
+      }
+    }
     if (!blob) {
       onNotify(
         take.device && take.device !== deviceId()
@@ -319,8 +347,18 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
           <div className="song-take-list">
             {song.takes.map((take) => (
               <div className="take-row" key={take.id}>
-                <button className="take-play" onClick={() => void playTake(take)} aria-label="Play take">
-                  {playingId === take.id ? <Square size={11} /> : <Play size={12} />}
+                <button
+                  className="take-play"
+                  onClick={() => void playTake(take)}
+                  aria-label={fetchingId === take.id ? 'Fetching take audio' : 'Play take'}
+                >
+                  {fetchingId === take.id ? (
+                    <Loader2 size={12} className="spin" />
+                  ) : playingId === take.id ? (
+                    <Square size={11} />
+                  ) : (
+                    <Play size={12} />
+                  )}
                 </button>
                 <input
                   className="take-name"
@@ -336,12 +374,23 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
                   aria-label="Take name"
                 />
                 <span className="take-time">{Math.round(take.duration / 1000)}s</span>
-                {take.device && take.device !== deviceId() && (
+                {fetchingId === take.id ? (
+                  <span className="take-origin is-fetching" aria-live="polite">
+                    <Loader2 size={10} className="spin" /> Fetching…
+                  </span>
+                ) : accountTakes.has(take.id) ? (
                   <span
-                    className="take-origin"
-                    title="Recorded on another device; play fetches its audio from your account"
+                    className="take-origin is-account"
+                    title="Saved to your account — plays on any device you sign in on"
                   >
-                    elsewhere
+                    In account
+                  </span>
+                ) : (
+                  <span
+                    className="take-origin is-device"
+                    title="Only on this device — it uploads with the song once you are signed in and online"
+                  >
+                    This device
                   </span>
                 )}
                 <button className="icon-mini danger" onClick={() => void removeTake(take)} aria-label="Delete take">

@@ -320,6 +320,9 @@ export const deleteTakeBlob = (id: string): Promise<void> => dropBlob(TAKES, id)
 // browser, like the audio it describes, and losing it only costs one re-send.
 const TAKE_UPLOADS = 'flowstate.takes.uploaded'
 
+/** Fired when the marks change, so a take list can redraw where a take lives. */
+export const TAKE_UPLOADS_EVENT = 'flowstate:takes-changed'
+
 function readTakeUploads(): Set<string> {
   try {
     const stored = localStorage.getItem(TAKE_UPLOADS)
@@ -340,6 +343,7 @@ export function markTakeUploaded(id: string): void {
     if (ids.has(id)) return
     ids.add(id)
     localStorage.setItem(TAKE_UPLOADS, JSON.stringify([...ids]))
+    window.dispatchEvent(new Event(TAKE_UPLOADS_EVENT))
   } catch {
     // Private mode: the audio still syncs, it is just sent again next visit.
   }
@@ -349,6 +353,7 @@ export function markTakeUploaded(id: string): void {
 export function forgetTakeUploads(): void {
   try {
     localStorage.removeItem(TAKE_UPLOADS)
+    window.dispatchEvent(new Event(TAKE_UPLOADS_EVENT))
   } catch {
     // Nothing stored, nothing to forget.
   }

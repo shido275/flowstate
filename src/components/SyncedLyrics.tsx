@@ -6,8 +6,8 @@ import { BeatEngine } from '../lib/audio'
 import { buildLrc, lrcStamp, plainFromPoints, trackSeconds, type SyncPoint } from '../lib/lrc'
 import { publishLyrics } from '../lib/lrclib'
 import { beatSource } from '../lib/beatAudio'
-import { deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
-import { fetchTakeAudio } from '../lib/cloud/takeAudio'
+import { TAKE_UPLOADS_EVENT, deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
+import { fetchTakeAudio, takeInAccount } from '../lib/cloud/takeAudio'
 
 interface Props {
   song: Song
@@ -69,6 +69,9 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
   // which becomes a take — instead of the beat.
   const [takeId, setTakeId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  // A full song that only lives in the account downloads when the clock starts.
+  const [fetching, setFetching] = useState(false)
+  const [accountTakes, setAccountTakes] = useState<Set<string>>(() => new Set())
   const startRef = useRef(0)
   const engineRef = useRef<BeatEngine | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -82,6 +85,15 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
   const lrc = buildLrc({ title: song.title, artist, album, points })
   const filled = points.filter((point) => point.text.trim()).length
   const stamped = Math.min(nextIndex, filled)
+
+  // Where each take's audio lives, read again when a sync pass marks one sent.
+  useEffect(() => {
+    const refresh = () =>
+      setAccountTakes(new Set(song.takes.filter(takeInAccount).map((item) => item.id)))
+    refresh()
+    window.addEventListener(TAKE_UPLOADS_EVENT, refresh)
+    return () => window.removeEventListener(TAKE_UPLOADS_EVENT, refresh)
+  }, [song.takes])
 
   // Bars added or removed while this panel is open get a place on the beat too.
   useEffect(() => {
@@ -128,28 +140,33 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
     audioRef.current = null
     releaseTakeUrl()
     if (take) {
+      setFetching(true)
+      try {
       // A take may live only in the account — uploaded on another device — so
       // pressing play fetches it now instead of waiting for a sync pass.
-      let blob = await getTakeBlob(take.id).catch(() => null)
-      if (!blob) blob = await fetchTakeAudio(song.id, take.id)
-      if (!blob) {
-        onNotify(
-          take.device && take.device !== deviceId()
-            ? 'That full song is still in your account — sign in and try again'
-            : 'That audio is missing from this device',
-        )
-        return
+        let blob = await getTakeBlob(take.id).catch(() => null)
+        if (!blob) blob = await fetchTakeAudio(song.id, take.id)
+        if (!blob) {
+          onNotify(
+            take.device && take.device !== deviceId()
+              ? 'That full song is still in your account — sign in and try again'
+              : 'That audio is missing from this device',
+          )
+          return
+        }
+        const url = URL.createObjectURL(blob)
+        takeUrlRef.current = url
+        const audio = new Audio(url)
+        audio.loop = false
+        audio.onended = () => {
+          setRunning(false)
+          setElapsed(0)
+        }
+        audioRef.current = audio
+        void audio.play().catch(() => onNotify('Could not play that full song'))
+      } finally {
+        setFetching(false)
       }
-      const url = URL.createObjectURL(blob)
-      takeUrlRef.current = url
-      const audio = new Audio(url)
-      audio.loop = false
-      audio.onended = () => {
-        setRunning(false)
-        setElapsed(0)
-      }
-      audioRef.current = audio
-      void audio.play().catch(() => onNotify('Could not play that full song'))
     } else {
       const file = song.beat?.provider === 'file' ? song.beat.file : undefined
       if (file) {
@@ -284,8 +301,9 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
             <Square size={13} /> Stop
           </button>
         ) : (
-          <button className="primary-btn sm" onClick={() => void play()}>
-            <Play size={13} /> {take ? 'Play the full song' : 'Play the beat'}
+          <button className="primary-btn sm" onClick={() => void play()} disabled={fetching}>
+            {fetching ? <Loader2 size={13} className="spin" /> : <Play size={13} />}{' '}
+            {fetching ? 'Fetching…' : take ? 'Play the full song' : 'Play the beat'}
           </button>
         )}
         <button className="ghost-btn sm" onClick={stamp} disabled={!running}>
@@ -309,7 +327,9 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
           >
             <option value="">The beat</option>
             {song.takes.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
+              <option key={item.id} value={item.id}>
+                {item.name} · {accountTakes.has(item.id) ? 'in your account' : 'on this device'}
+              </option>
             ))}
           </select>
         </label>

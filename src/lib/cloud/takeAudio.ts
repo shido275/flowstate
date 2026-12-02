@@ -1,6 +1,17 @@
-import { putTakeBlob } from '../storage'
+import type { Take } from '../../types'
+import { deviceId, putTakeBlob, takeUploaded } from '../storage'
 import { cloudConfigured, loadSupabase } from './client'
 import { downloadTakeAudio } from './takes'
+
+/**
+ * Where a take's audio actually is: recorded on another device means the song
+ * reached this browser through the account, so the audio is there too. A take
+ * recorded here counts as uploaded once the sync pass has sent it.
+ */
+export function takeInAccount(take: Take): boolean {
+  if (take.device && take.device !== deviceId()) return true
+  return takeUploaded(take.id)
+}
 
 /**
  * A take's audio that lives only in the account: fetched the moment someone

@@ -1775,6 +1775,9 @@ html.kb-open .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
   padding: 1px 6px;
   white-space: nowrap;
 }
+.take-origin.is-account { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 35%, transparent); }
+.take-origin.is-device { color: var(--faint); }
+.take-origin.is-fetching { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 
 /* -------------------------------- beat bar -------------------------------- */
 .beat-bar {
