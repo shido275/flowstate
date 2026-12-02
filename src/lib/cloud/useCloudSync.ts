@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { AppState } from '../../types'
-import { getCoverBlob, loadOwnerId, putCoverBlob, saveOwnerId } from '../storage'
+import { DEFAULT_COVER_TYPE, type AppState } from '../../types'
+import {
+  forgetTakeUploads,
+  getCoverBlob,
+  getTakeBlob,
+  loadOwnerId,
+  markTakeUploaded,
+  putCoverBlob,
+  putTakeBlob,
+  saveOwnerId,
+  takeUploaded,
+} from '../storage'
 import { downloadCover, listCoverPaths, removeCovers, uploadCover } from './covers'
+import { downloadTakeAudio, listTakePaths, removeTakes, uploadTakeAudio } from './takes'
 import { cloudConfigured, loadSupabase, shouldResumeSession } from './client'
 import {
   POLL_MS,
@@ -127,12 +138,30 @@ export function useCloudSync(
       covers: {
         read: (id) => getCoverBlob(id).catch(() => null),
         write: (id, blob) => putCoverBlob(id, blob),
-        upload: (supabase, song, blob) =>
-          song.cover ? uploadCover(supabase, song.id, song.cover, blob) : Promise.resolve(),
-        download: (supabase, song) =>
-          song.cover ? downloadCover(supabase, song.id, song.cover) : Promise.resolve(null),
+        upload: (supabase, song, id, blob) =>
+          uploadCover(
+            supabase,
+            song.id,
+            { id, type: song.cover?.type ?? DEFAULT_COVER_TYPE },
+            blob,
+          ),
+        download: (supabase, song, id) =>
+          downloadCover(supabase, song.id, {
+            id,
+            type: song.cover?.type ?? DEFAULT_COVER_TYPE,
+          }),
         list: (supabase) => listCoverPaths(supabase),
         remove: (supabase, paths) => removeCovers(supabase, paths),
+      },
+      takes: {
+        read: (id) => getTakeBlob(id).catch(() => null),
+        write: (id, blob) => putTakeBlob(id, blob),
+        upload: (supabase, song, id, blob) => uploadTakeAudio(supabase, song.id, id, blob),
+        download: (supabase, song, id) => downloadTakeAudio(supabase, song.id, id),
+        list: (supabase) => listTakePaths(supabase),
+        remove: (supabase, paths) => removeTakes(supabase, paths),
+        isKnown: (id) => takeUploaded(id),
+        remember: (id) => markTakeUploaded(id),
       },
     })
   }
@@ -402,6 +431,8 @@ export function useCloudSync(
     if (!supabase) return 'Could not reach the cloud. Try again in a moment.'
     const { error: eraseError } = await supabase.rpc('delete_my_data')
     if (eraseError) return messageOf(eraseError, 'The cloud copy could not be erased. Try again.')
+    // The bucket is empty now, so the next visit has to send the audio again.
+    forgetTakeUploads()
     saveOwnerId(null)
     await signOut()
     return null

@@ -64,7 +64,10 @@ export interface Take {
   name: string
   duration: number
   createdAt: number
-  /** Which browser recorded it. The audio itself never leaves that device. */
+  /**
+   * Which browser recorded it. With sync on the audio follows the song, so this
+   * only tells the booth whether a take has to be fetched before it can play.
+   */
   device?: string
 }
 

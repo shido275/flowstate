@@ -315,6 +315,45 @@ export const putTakeBlob = (id: string, blob: Blob): Promise<void> => putBlob(TA
 export const getTakeBlob = (id: string): Promise<Blob | null> => readBlob(TAKES, id)
 export const deleteTakeBlob = (id: string): Promise<void> => dropBlob(TAKES, id)
 
+// A take's audio is sent to the account once. Remembering that here is what
+// keeps a reload from uploading the same megabytes again; the mark is per
+// browser, like the audio it describes, and losing it only costs one re-send.
+const TAKE_UPLOADS = 'flowstate.takes.uploaded'
+
+function readTakeUploads(): Set<string> {
+  try {
+    const stored = localStorage.getItem(TAKE_UPLOADS)
+    const ids: unknown = stored ? JSON.parse(stored) : []
+    return new Set(
+      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+export const takeUploaded = (id: string): boolean => readTakeUploads().has(id)
+
+export function markTakeUploaded(id: string): void {
+  try {
+    const ids = readTakeUploads()
+    if (ids.has(id)) return
+    ids.add(id)
+    localStorage.setItem(TAKE_UPLOADS, JSON.stringify([...ids]))
+  } catch {
+    // Private mode: the audio still syncs, it is just sent again next visit.
+  }
+}
+
+/** Forgets every mark, for when the account's copy has been erased. */
+export function forgetTakeUploads(): void {
+  try {
+    localStorage.removeItem(TAKE_UPLOADS)
+  } catch {
+    // Nothing stored, nothing to forget.
+  }
+}
+
 /* ------------------------------- beat storage ----------------------------- */
 
 // A beat the writer chose on this device lives beside the takes: it is audio, it

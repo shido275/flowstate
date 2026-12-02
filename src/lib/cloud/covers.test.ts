@@ -6,7 +6,7 @@ import {
   downloadCover,
   isCoverPath,
   isMissingBucket,
-  isMissingCover,
+  isMissingFile,
   listCoverPaths,
   removeCovers,
   uploadCover,
@@ -19,13 +19,13 @@ describe('storage errors', () => {
     // Storage answers both with a 400 and "not found", so the bucket check runs first.
     expect(isMissingBucket({ statusCode: 400, message: 'Bucket not found' })).toBe(true)
     expect(isMissingBucket({ statusCode: 404, message: 'Object not found' })).toBe(false)
-    expect(isMissingCover({ statusCode: 404, message: 'Object not found' })).toBe(true)
+    expect(isMissingFile({ statusCode: 404, message: 'Object not found' })).toBe(true)
   })
 
   it('does not call a permission error missing art', () => {
     const denied = { statusCode: 403, message: 'new row violates row-level security policy' }
     expect(isMissingBucket(denied)).toBe(false)
-    expect(isMissingCover(denied)).toBe(false)
+    expect(isMissingFile(denied)).toBe(false)
   })
 })
 const cover = { id: 'cover-1', type: 'image/jpeg' }
@@ -82,16 +82,16 @@ describe('cover storage', () => {
     })
     await expect(downloadCover(client, 'song-1', cover)).resolves.toBeNull()
 
-    expect(isMissingCover({ statusCode: 400 })).toBe(true)
-    expect(isMissingCover({ status: 404 })).toBe(true)
-    expect(isMissingCover(new Error('Object not found'))).toBe(true)
+    expect(isMissingFile({ statusCode: 400 })).toBe(true)
+    expect(isMissingFile({ status: 404 })).toBe(true)
+    expect(isMissingFile(new Error('Object not found'))).toBe(true)
   })
 
   it('reports a real storage failure instead of pretending the art is gone', async () => {
     const failure = { message: 'Failed to fetch', statusCode: '503' }
     const { client } = fakeClient({ download: async () => ({ data: null, error: failure }) })
     await expect(downloadCover(client, 'song-1', cover)).rejects.toBe(failure)
-    expect(isMissingCover(failure)).toBe(false)
+    expect(isMissingFile(failure)).toBe(false)
   })
 
   it('surfaces a refused upload, which the sync then retries later', async () => {

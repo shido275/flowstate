@@ -7,6 +7,7 @@ import { buildLrc, lrcStamp, plainFromPoints, trackSeconds, type SyncPoint } fro
 import { publishLyrics } from '../lib/lrclib'
 import { beatSource } from '../lib/beatAudio'
 import { deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
+import { fetchTakeAudio } from '../lib/cloud/takeAudio'
 
 interface Props {
   song: Song
@@ -127,11 +128,14 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
     audioRef.current = null
     releaseTakeUrl()
     if (take) {
-      const blob = await getTakeBlob(take.id).catch(() => null)
+      // A take may live only in the account — uploaded on another device — so
+      // pressing play fetches it now instead of waiting for a sync pass.
+      let blob = await getTakeBlob(take.id).catch(() => null)
+      if (!blob) blob = await fetchTakeAudio(song.id, take.id)
       if (!blob) {
         onNotify(
           take.device && take.device !== deviceId()
-            ? 'That full song was uploaded on another device, so its audio is not here'
+            ? 'That full song is still in your account — sign in and try again'
             : 'That audio is missing from this device',
         )
         return
@@ -191,7 +195,7 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
       onUpdateSong({ ...song, takes: [...song.takes, added] })
       setTakeId(id)
       if (seconds) setDuration(Math.round(seconds))
-      onNotify('Full song kept on this device')
+      onNotify('Full song saved — it syncs with the song once you are signed in')
     } catch {
       onNotify('That audio file could not be stored')
     } finally {

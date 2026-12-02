@@ -35,7 +35,8 @@ function statusOf(error: unknown): number | null {
  * 400 or 404 depending on the version, so both mean "this device has no art to
  * show" rather than a sync failure.
  */
-export function isMissingCover(error: unknown): boolean {
+/** A missing object looks the same in every bucket, audio included. */
+export function isMissingFile(error: unknown): boolean {
   const status = statusOf(error)
   if (status === 400 || status === 404) return true
   return /not found/i.test(messageOf(error))
@@ -84,7 +85,7 @@ export async function downloadCover(
     .from(COVER_BUCKET)
     .download(coverPath(songId, cover.id))
   if (error) {
-    if (isMissingCover(error)) return null
+    if (isMissingFile(error)) return null
     throw error
   }
   return data ?? null

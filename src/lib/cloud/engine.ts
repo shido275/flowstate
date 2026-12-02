@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppState, Song } from '../../types'
 import { coverPath, isCoverPath, isMissingBucket } from './covers'
+import { isTakePath, takePath } from './takes'
 import {
   isSongRow,
   mergePrefs,
@@ -22,25 +23,27 @@ const RETRY_MS = 600
 const MAX_RETRIES = 3
 /** Overlap on incremental reads, so a clock a second behind cannot skip a row. */
 const PULL_OVERLAP_MS = 1000
-/** How long a cover that failed to move waits before it is tried again. */
-const ART_RETRY_MS = 60_000
+/** How long a file that failed to move waits before it is tried again. */
+const BLOB_RETRY_MS = 60_000
 /**
- * Art is uploaded just after its song, so the other device can see the new cover
- * id before the image is there. That is a few seconds, not a failure: retry soon,
- * where a real error waits the full minute.
+ * A file is uploaded just after its song, so the other device can see the new
+ * cover or take id before the bytes are there. That is a few seconds, not a
+ * failure: retry soon, where a real error waits the full minute.
  */
-const ART_MISS_RETRY_MS = 10_000
+const BLOB_MISS_RETRY_MS = 10_000
 /**
- * Finding an image that nothing points at means listing the bucket, so a full
- * pass does that now and then instead of on every 45-second poll.
+ * Finding a file that nothing points at means listing the bucket, so a full pass
+ * does that now and then instead of on every 45-second poll.
  */
-const ART_SWEEP_MS = 10 * 60_000
+const BLOB_SWEEP_MS = 10 * 60_000
 /**
- * A project without the bucket fails every single picture, which used to look
+ * A project without the bucket fails every single file, which used to look
  * exactly like art that simply had not arrived yet.
  */
 const ART_SETUP_MESSAGE =
   'Cover art cannot sync until the “covers” bucket exists. Apply supabase/migrations/0005_cover_art.sql to the project, then sync again.'
+const TAKE_SETUP_MESSAGE =
+  'Take audio cannot sync until the “takes” bucket exists. Apply supabase/migrations/0006_take_audio.sql to the project, then sync again.'
 
 const OFFLINE_MESSAGE = 'Could not reach the cloud. Your work is still saved here.'
 
@@ -58,21 +61,77 @@ export interface SyncDeps {
   retry?: (run: () => unknown, ms: number) => void
   /** Artwork travels through Storage, not the song doc. Omitted in tests that do not care. */
   covers?: CoverSyncDeps
+  /** A take's audio travels the same way. Also omitted in tests that do not care. */
+  takes?: TakeSyncDeps
 }
 
 /**
- * The engine only sequences artwork; where the image is cached on this device and
- * how it reaches the account's bucket are supplied by the caller.
+ * The engine only sequences files; where one is cached on this device and how it
+ * reaches the account's bucket are supplied by the caller. Covers and takes use
+ * the same shape, one bucket each.
  */
-export interface CoverSyncDeps {
+export interface FileSyncDeps {
   read: (id: string) => Promise<Blob | null>
   write: (id: string, blob: Blob) => Promise<void>
-  upload: (client: SupabaseClient, song: Song, blob: Blob) => Promise<void>
-  download: (client: SupabaseClient, song: Song) => Promise<Blob | null>
-  /** Every image in the bucket, for finding the ones no song points at. */
+  upload: (client: SupabaseClient, song: Song, id: string, blob: Blob) => Promise<void>
+  download: (client: SupabaseClient, song: Song, id: string) => Promise<Blob | null>
+  /** Every file in the bucket, for finding the ones no song points at. */
   list?: (client: SupabaseClient) => Promise<string[]>
-  /** Deletes images by `<song id>/<cover id>`. */
+  /** Deletes files by `<song id>/<file id>`. */
   remove?: (client: SupabaseClient, paths: string[]) => Promise<void>
+  /**
+   * A file already in the bucket from an earlier visit. Audio is large enough
+   * that sending it again on every page load would be a real cost, so the take
+   * side remembers this between sessions; a cover is cheap enough not to.
+   */
+  isKnown?: (id: string) => boolean
+  /** Records a successful upload so the next visit can skip it. */
+  remember?: (id: string) => void
+}
+
+export type CoverSyncDeps = FileSyncDeps
+export type TakeSyncDeps = FileSyncDeps
+
+/** One bucket's worth of song files, and which of a song's files belong in it. */
+interface FileGroup {
+  deps: FileSyncDeps
+  state: FileState
+  /** Files this song keeps in the bucket. */
+  files: (song: Song) => string[]
+  /** A trashed or purged song's files are not copied now. */
+  active: (song: Song) => boolean
+  path: (songId: string, id: string) => string
+  isPath: (path: string) => boolean
+  /** Whether a file that only the account holds is fetched during a sync pass. */
+  pull: boolean
+  /** What to say when the bucket itself does not exist. */
+  setupMessage: string
+}
+
+/** What one bucket has learned during this session. */
+interface FileState {
+  /** Paths known to be in the bucket. */
+  known: Set<string>
+  /** Files whose upload or download failed and when, so no poll asks again at once. */
+  deferred: Map<string, number>
+  /** Files already cleared, so a removal is not sent again on every pass. */
+  removed: Set<string>
+  /** Deletes that failed and when, so a refusal is not retried straight away. */
+  deleteDeferred: Map<string, number>
+  /** When this bucket was last listed for files no song points at. */
+  sweptAt: number
+}
+
+function fileState(): FileState {
+  return { known: new Set(), deferred: new Map(), removed: new Set(), deleteDeferred: new Map(), sweptAt: 0 }
+}
+
+function resetFileState(state: FileState): void {
+  state.known.clear()
+  state.deferred.clear()
+  state.removed.clear()
+  state.deleteDeferred.clear()
+  state.sweptAt = 0
 }
 
 export interface SyncEngine {
@@ -124,7 +183,9 @@ class RejectedPush extends Error {
  *   * nothing here deletes a cloud row — pruges travel as tombstones in the doc;
  *   * a push never runs before a full pass has read the cloud;
  *   * a push the server refuses is retried a few times, then reported instead of
- *     being retried forever behind a "Synced" label.
+ *     being retried forever behind a "Synced" label;
+ *   * cover art and take audio are best-effort: a file that cannot move leaves
+ *     the lyrics synced and is tried again later.
  */
 export function createSyncEngine(deps: SyncDeps): SyncEngine {
   /** Revision + updatedAt of the cloud copy this device last saw. */
@@ -136,16 +197,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   let running = false
   let again = false
   let retries = 0
-  /** Cover objects known to be in Storage, keyed `songId/coverId`. */
-  const artKnown = new Set<string>()
-  /** Covers whose upload or download failed and when, so no poll asks again at once. */
-  const artDeferred = new Map<string, number>()
-  /** Images already cleared, so a tombstone is not sent again on every pass. */
-  const artRemoved = new Set<string>()
-  /** Deletes that failed and when, so a refusal is not retried straight away. */
-  const artDeleteDeferred = new Map<string, number>()
-  /** When the bucket was last listed for images no song points at. */
-  let sweptAt = 0
+
+  const artState = fileState()
+  const takeState = fileState()
 
   const now = deps.now ?? (() => Date.now())
   const retry =
@@ -155,6 +209,33 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     })
   const isOnline = deps.online ?? (() => typeof navigator === 'undefined' || navigator.onLine !== false)
 
+  const coverGroup: FileGroup | null = deps.covers
+    ? {
+        deps: deps.covers,
+        state: artState,
+        files: (song) => (song.cover ? [song.cover.id] : []),
+        active: (song) => !song.deletedAt && !song.purgedAt,
+        path: coverPath,
+        isPath: isCoverPath,
+        pull: true,
+        setupMessage: ART_SETUP_MESSAGE,
+      }
+    : null
+
+  const takeGroup: FileGroup | null = deps.takes
+    ? {
+        deps: deps.takes,
+        state: takeState,
+        files: (song) => (song.takes ?? []).map((take) => take.id),
+        active: (song) => !song.deletedAt && !song.purgedAt,
+        path: takePath,
+        isPath: isTakePath,
+        // Audio is fetched when someone presses play, not while syncing lyrics.
+        pull: false,
+        setupMessage: TAKE_SETUP_MESSAGE,
+      }
+    : null
+
   const reset = () => {
     mirror.clear()
     prefsMirror.current = null
@@ -163,11 +244,8 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     running = false
     again = false
     retries = 0
-    artKnown.clear()
-    artDeferred.clear()
-    artRemoved.clear()
-    artDeleteDeferred.clear()
-    sweptAt = 0
+    resetFileState(artState)
+    resetFileState(takeState)
   }
 
   async function pushSong(supabase: SupabaseClient, song: Song): Promise<boolean> {
@@ -250,75 +328,84 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
   }
 
   /**
-   * Copies each cover once, in whichever direction this device is missing it: a
-   * local image the account has not seen goes up, and art that lives only in the
-   * account comes down into IndexedDB. Artwork is best-effort — a viewer cannot
+   * Copies each file once, in whichever direction this device is missing it: a
+   * local file the account has not seen goes up, and art that lives only in the
+   * account comes down into IndexedDB. Files are best-effort — a viewer cannot
    * write, and a song may not have reached the cloud yet — so a failure here is
    * retried later instead of failing the lyrics sync.
    */
-  async function syncArt(
+  async function syncFiles(
     supabase: SupabaseClient,
+    group: FileGroup,
     library: Song[],
     pull: boolean,
   ): Promise<string | null> {
-    const covers = deps.covers
-    if (!covers) return null
+    const files = group.deps
+    const state = group.state
     let setupMissing = false
 
     for (const song of library) {
-      const cover = song.cover
-      if (!cover || song.deletedAt || song.purgedAt) continue
-      const key = `${song.id}/${cover.id}`
-      const retryAt = artDeferred.get(key)
-      if (retryAt !== undefined && now() < retryAt) continue
-      const local = await covers.read(cover.id).catch(() => null)
+      if (!group.active(song)) continue
+      for (const id of group.files(song)) {
+        const key = group.path(song.id, id)
+        const retryAt = state.deferred.get(key)
+        if (retryAt !== undefined && now() < retryAt) continue
+        const local = await files.read(id).catch(() => null)
 
-      if (local) {
-        if (artKnown.has(key)) continue
-        try {
-          await covers.upload(supabase, song, local)
-          artKnown.add(key)
-          artDeferred.delete(key)
-        } catch (error) {
-          artDeferred.set(key, now() + ART_RETRY_MS)
-          if (isMissingBucket(error)) setupMissing = true
-        }
-        continue
-      }
-
-      if (!pull) continue
-      try {
-        const blob = await covers.download(supabase, song)
-        if (!blob) {
-          // Not uploaded yet, or never will be: try again shortly either way.
-          artDeferred.set(key, now() + ART_MISS_RETRY_MS)
+        if (local) {
+          if (state.known.has(key) || files.isKnown?.(id)) {
+            state.known.add(key)
+            continue
+          }
+          try {
+            await files.upload(supabase, song, id, local)
+            state.known.add(key)
+            files.remember?.(id)
+            state.deferred.delete(key)
+          } catch (error) {
+            state.deferred.set(key, now() + BLOB_RETRY_MS)
+            if (isMissingBucket(error)) setupMissing = true
+          }
           continue
         }
-        await covers.write(cover.id, blob)
-        artKnown.add(key)
-        artDeferred.delete(key)
-      } catch (error) {
-        artDeferred.set(key, now() + ART_RETRY_MS)
-        if (isMissingBucket(error)) setupMissing = true
+
+        // Audio is not pulled here: playing it fetches it, which is when it is
+        // worth the bandwidth. Art is small enough to come down with the song.
+        if (!pull || !group.pull) continue
+        try {
+          const blob = await files.download(supabase, song, id)
+          if (!blob) {
+            // Not uploaded yet, or never will be: try again shortly either way.
+            state.deferred.set(key, now() + BLOB_MISS_RETRY_MS)
+            continue
+          }
+          await files.write(id, blob)
+          state.known.add(key)
+          state.deferred.delete(key)
+        } catch (error) {
+          state.deferred.set(key, now() + BLOB_RETRY_MS)
+          if (isMissingBucket(error)) setupMissing = true
+        }
       }
     }
 
-    await sweepArt(supabase, library, pull)
+    await sweepFiles(supabase, group, library, pull)
 
-    return setupMissing ? ART_SETUP_MESSAGE : null
+    return setupMissing ? group.setupMessage : null
   }
 
   /**
-   * Deletes images no song points at any more: the art of a purged song, and the
-   * picture a replaced cover left behind. A purge tombstone carries the cover id,
-   * so its image needs no listing; a replaced one is only visible by looking in
-   * the bucket. Either way only images of songs this device knows are touched — a
-   * folder whose song has not been pulled yet may belong to a collaborator, and a
-   * sweep must never delete that.
+   * Deletes files no song points at any more: the art or audio of a purged song,
+   * and the file a removed cover or take left behind. A purge tombstone carries
+   * the ids, so its files need no listing; a removed one is only visible by
+   * looking in the bucket. Either way only files of songs this device knows are
+   * touched — a folder whose song has not been pulled yet may belong to a
+   * collaborator, and a sweep must never delete that.
    */
-  async function sweepArt(supabase: SupabaseClient, library: Song[], pull: boolean) {
-    const covers = deps.covers
-    if (!covers?.list || !covers.remove) return
+  async function sweepFiles(supabase: SupabaseClient, group: FileGroup, library: Song[], pull: boolean) {
+    const files = group.deps
+    const state = group.state
+    if (!files.list || !files.remove) return
 
     const live = new Set<string>()
     const known = new Set<string>()
@@ -326,20 +413,19 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
 
     for (const song of library) {
       known.add(song.id)
-      if (!song.cover) continue
-      const path = coverPath(song.id, song.cover.id)
-      // Trash is restorable, so only a purge means the picture is done with.
-      if (song.purgedAt) stale.push(path)
-      else live.add(path)
+      const paths = group.files(song).map((id) => group.path(song.id, id))
+      // Trash is restorable, so only a purge means the files are done with.
+      if (song.purgedAt) stale.push(...paths)
+      else for (const path of paths) live.add(path)
     }
 
-    if (pull && now() - sweptAt >= ART_SWEEP_MS) {
-      sweptAt = now()
+    if (pull && now() - state.sweptAt >= BLOB_SWEEP_MS) {
+      state.sweptAt = now()
       // A listing that fails is not worth failing a sync over: try next sweep.
-      const listed = await covers.list(supabase).catch(() => null)
+      const listed = await files.list(supabase).catch(() => null)
       if (listed) {
         for (const path of listed) {
-          if (!isCoverPath(path)) continue
+          if (!group.isPath(path)) continue
           if (!known.has(path.slice(0, path.indexOf('/')))) continue
           if (!live.has(path)) stale.push(path)
         }
@@ -347,24 +433,24 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     }
 
     const due = [...new Set(stale)].filter((path) => {
-      if (artRemoved.has(path)) return false
-      const at = artDeleteDeferred.get(path)
+      if (state.removed.has(path)) return false
+      const at = state.deleteDeferred.get(path)
       return at === undefined || now() >= at
     })
     if (!due.length) return
 
     try {
-      await covers.remove(supabase, due)
+      await files.remove(supabase, due)
       for (const path of due) {
-        artRemoved.add(path)
-        artDeleteDeferred.delete(path)
-        artDeferred.delete(path)
-        artKnown.delete(path)
+        state.removed.add(path)
+        state.deleteDeferred.delete(path)
+        state.deferred.delete(path)
+        state.known.delete(path)
       }
     } catch {
-      // A viewer cannot clear a shared song's art, and a flaky network should not
-      // fail the lyrics sync: try again later, quietly.
-      for (const path of due) artDeleteDeferred.set(path, now() + ART_RETRY_MS)
+      // A viewer cannot clear a shared song's files, and a flaky network should
+      // not fail the lyrics sync: try again later, quietly.
+      for (const path of due) state.deleteDeferred.set(path, now() + BLOB_RETRY_MS)
     }
   }
 
@@ -427,8 +513,13 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
         throw new RejectedPush(song)
       }
 
-      // After the songs, so a new row exists before its art is written under it.
-      const artProblem = await syncArt(supabase, library, mode === 'full')
+      // After the songs, so a new row exists before its files are written under it.
+      const problems: string[] = []
+      for (const group of [coverGroup, takeGroup]) {
+        if (!group) continue
+        const problem = await syncFiles(supabase, group, library, mode === 'full')
+        if (problem) problems.push(problem)
+      }
 
       await syncPrefs(supabase, remotePrefs)
 
@@ -437,7 +528,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       deps.onError(null)
       // Lyrics synced, so the status stays "synced"; the sync sheet still names
       // the one thing that will not move until the project has its bucket.
-      if (artProblem) deps.onError(artProblem)
+      if (problems.length) deps.onError(problems.join(' '))
       deps.onSynced(now())
     } catch (err) {
       if (err instanceof RejectedPush) {

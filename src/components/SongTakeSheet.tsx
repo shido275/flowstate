@@ -12,6 +12,7 @@ import {
 import { beatAddress } from '../lib/beatSources'
 import { deleteTakeBlob, deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
 import { beatSource, warmBeat } from '../lib/beatAudio'
+import { fetchTakeAudio } from '../lib/cloud/takeAudio'
 import { IconButton, Sheet, Switch } from './ui'
 
 interface Props {
@@ -195,7 +196,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
           },
         ],
       })
-      onNotify('Full take saved on this device')
+      onNotify('Full take saved — it syncs with the song once you are signed in')
     } catch {
       onNotify('Could not save that take')
     }
@@ -228,11 +229,14 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
       return
     }
     stopPlayback()
-    const blob = await getTakeBlob(take.id).catch(() => null)
+    // Audio recorded elsewhere arrives from the account on the first press of
+    // play, then stays cached beside the local takes.
+    let blob = await getTakeBlob(take.id).catch(() => null)
+    if (!blob) blob = await fetchTakeAudio(song.id, take.id)
     if (!blob) {
       onNotify(
         take.device && take.device !== deviceId()
-          ? 'That take was recorded on another device, so its audio is not here'
+          ? 'That take is still in your account — sign in and try again'
           : 'That audio is missing from this device',
       )
       return
@@ -256,7 +260,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
         <div>
           <span className="eyebrow">Booth recorder</span>
           <h2>Full song take</h2>
-          <p className="word-hint">One pass of the whole song, saved on this device next to the lyrics.</p>
+          <p className="word-hint">One pass of the whole song, kept next to the lyrics.</p>
         </div>
         <IconButton onClick={onClose} aria-label="Close recorder"><X size={18} /></IconButton>
       </div>
@@ -305,8 +309,8 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
         </div>
 
         <p className="record-hint">
-          <Headphones size={13} /> Takes are audio only and stay in this browser. They are not part
-          of the JSON backup, which keeps the file small.
+          <Headphones size={13} /> Takes are audio only and sync with the song when you are signed
+          in. They are not part of the JSON backup, which keeps the file small.
         </p>
 
         {song.takes.length === 0 ? (
@@ -335,7 +339,7 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
                 {take.device && take.device !== deviceId() && (
                   <span
                     className="take-origin"
-                    title="Recorded on another device; the audio stayed there"
+                    title="Recorded on another device; play fetches its audio from your account"
                   >
                     elsewhere
                   </span>

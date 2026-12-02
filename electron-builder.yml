@@ -52,7 +52,7 @@ mac:
   gatekeeperAssess: false
   # macOS reads this string when the booth recorder asks for the microphone.
   extendInfo:
-    NSMicrophoneUsageDescription: Flowstate records vocal takes from your microphone. Audio stays on this device.
+    NSMicrophoneUsageDescription: Flowstate records vocal takes from your microphone.
 
 # Linux ships as an AppImage (one file, no install step) and a .deb (menu entry,
 # apt-integrated). Neither format has a signing authority to verify against, so

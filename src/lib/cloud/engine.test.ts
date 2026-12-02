@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_SETTINGS, emptyState, type AppState, type Song } from '../../types'
-import { createSyncEngine, type CoverSyncDeps, type SyncStatus } from './engine'
+import {
+  createSyncEngine,
+  type CoverSyncDeps,
+  type SyncStatus,
+  type TakeSyncDeps,
+} from './engine'
 
 const song = (id: string, updatedAt: number, extra: Partial<Song> = {}): Song => ({
   id,
@@ -122,6 +127,7 @@ function harness(
   cloud: FakeCloud,
   initial: Partial<AppState> = {},
   covers?: CoverSyncDeps,
+  takes?: TakeSyncDeps,
 ) {
   let state: AppState = { ...emptyState(), ...initial }
   const statuses: SyncStatus[] = []
@@ -142,6 +148,7 @@ function harness(
     online: () => true,
     now: () => Date.parse(cloud.stamp()),
     covers,
+    takes,
     retry: (run) => {
       retries.push(run)
     },
@@ -375,12 +382,10 @@ describe('cover art', () => {
       write: async (id, blob) => {
         store.set(id, blob)
       },
-      upload: async (_client, doc, blob) => {
-        if (!doc.cover) throw new Error('no cover')
-        bucket.set(`${doc.id}/${doc.cover.id}`, blob)
+      upload: async (_client, doc, id, blob) => {
+        bucket.set(`${doc.id}/${id}`, blob)
       },
-      download: async (_client, doc) =>
-        doc.cover ? bucket.get(`${doc.id}/${doc.cover.id}`) ?? null : null,
+      download: async (_client, doc, id) => bucket.get(`${doc.id}/${id}`) ?? null,
       list: async () => [...bucket.keys()],
       remove: async (_client, paths) => {
         for (const path of paths) bucket.delete(path)
@@ -500,5 +505,114 @@ describe('cover art', () => {
 
     expect(h.statuses.at(-1)).toBe('synced')
     expect(h.errors.at(-1)).toBeNull()
+  })
+})
+
+describe('take audio', () => {
+  const withTake = (id: string, takeId: string, updatedAt = 100): Song =>
+    song(id, updatedAt, {
+      takes: [{ id: takeId, name: 'Take 1', duration: 9000, createdAt: 1 }],
+    })
+
+  function fakes() {
+    const store = new Map<string, Blob>()
+    const bucket = new Map<string, Blob>()
+    const marked = new Set<string>()
+    const uploads: string[] = []
+    const takes: TakeSyncDeps = {
+      read: async (id) => store.get(id) ?? null,
+      write: async (id, blob) => {
+        store.set(id, blob)
+      },
+      upload: async (_client, doc, id, blob) => {
+        uploads.push(`${doc.id}/${id}`)
+        bucket.set(`${doc.id}/${id}`, blob)
+      },
+      download: async (_client, doc, id) => bucket.get(`${doc.id}/${id}`) ?? null,
+      list: async () => [...bucket.keys()],
+      remove: async (_client, paths) => {
+        for (const path of paths) bucket.delete(path)
+      },
+      isKnown: (id) => marked.has(id),
+      remember: (id) => marked.add(id),
+    }
+    return { store, bucket, marked, uploads, takes }
+  }
+
+  it('copies a local take up and does not send it again next visit', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, marked, uploads, takes } = fakes()
+    const blob = new Blob(['song'], { type: 'audio/wav' })
+    store.set('take-1', blob)
+
+    await harness(cloud, { songs: [withTake('a', 'take-1')] }, undefined, takes).engine.sync('full')
+    expect(bucket.get('a/take-1')).toBe(blob)
+
+    // A reload starts a fresh engine in the same browser; the mark is what keeps
+    // a large take from going up again on every page load.
+    await harness(cloud, { songs: [withTake('a', 'take-1')] }, undefined, takes).engine.sync('full')
+    expect(uploads).toEqual(['a/take-1'])
+    expect(marked.has('take-1')).toBe(true)
+  })
+
+  it('leaves audio that only the account holds for play to fetch', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, takes } = fakes()
+    const blob = new Blob(['theirs'], { type: 'audio/wav' })
+    cloud.put(withTake('shared', 'take-9'))
+    bucket.set('shared/take-9', blob)
+    const h = harness(cloud, {}, undefined, takes)
+
+    await h.engine.sync('full')
+
+    // The song came down, but the audio waits until someone presses play.
+    expect(h.getState().songs.map((s) => s.id)).toContain('shared')
+    expect(store.has('take-9')).toBe(false)
+  })
+
+  it('keeps the lyrics synced when the audio cannot be stored', async () => {
+    const cloud = new FakeCloud()
+    const { store, takes } = fakes()
+    takes.upload = async () => {
+      throw new Error('new row violates row-level security policy')
+    }
+    store.set('take-2', new Blob(['song']))
+    const h = harness(cloud, { songs: [withTake('a', 'take-2')] }, undefined, takes)
+
+    await h.engine.sync('full')
+
+    expect(h.statuses.at(-1)).toBe('synced')
+    expect(h.errors.at(-1)).toBeNull()
+  })
+
+  it('names the migration when take audio has nowhere to go', async () => {
+    const cloud = new FakeCloud()
+    const { store, takes } = fakes()
+    takes.upload = async () => {
+      throw { statusCode: 400, message: 'Bucket not found' }
+    }
+    store.set('take-3', new Blob(['song']))
+    const h = harness(cloud, { songs: [withTake('a', 'take-3')] }, undefined, takes)
+
+    await h.engine.sync('full')
+
+    expect(h.errors.at(-1)).toContain('0006_take_audio.sql')
+  })
+
+  it('clears the audio of a song purged here', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, takes } = fakes()
+    store.set('take-1', new Blob(['song']))
+    const h = harness(cloud, { songs: [withTake('a', 'take-1')] }, undefined, takes)
+    await h.engine.sync('full')
+    expect(bucket.has('a/take-1')).toBe(true)
+
+    h.setState({
+      ...h.getState(),
+      songs: [{ ...withTake('a', 'take-1', 500), purgedAt: 500 }],
+    })
+    await h.engine.sync('push')
+
+    expect(bucket.has('a/take-1')).toBe(false)
   })
 })

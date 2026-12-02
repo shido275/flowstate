@@ -60,9 +60,10 @@ A build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` shows a **S
 - Settings, folders, the snippet vault and taught pronunciations sync too. Vault and pronunciation removals carry their own tombstones, so removing a snippet on one device actually removes it.
 - Invite links share a single song with another writer as an editor or a read-only viewer. The link works for fourteen days; the owner can remove someone at any time.
 - Cover art follows the song: the image is copied once to a private Storage bucket at `<song id>/<cover id>`, and each device downloads it into IndexedDB. Anyone who can read a shared song sees its artwork; only an owner or editor can replace it. `supabase/migrations/0005_cover_art.sql` creates the bucket and its policies — without it lyrics still sync and art stays on the device that added it.
+- A full-song take's audio follows its song the same way, at `<song id>/<take id>` in a private `takes` bucket. The file is sent once (a reload does not re-upload it), and a device that does not have it fetches it the first time you press play, then caches it in IndexedDB. `supabase/migrations/0006_take_audio.sql` creates the bucket and its 60 MB file limit — without it lyrics still sync and take audio stays on the device that recorded it.
 - Changes arrive live over Supabase Realtime, with a 45-second incremental poll as the fallback.
 
-Audio takes never sync: they stay in the recording device's IndexedDB, and other devices label them “elsewhere” rather than offering a play button that cannot work.
+Full-song take audio is not part of the JSON backup, which stays small; it travels through Storage only when sync is on, and a take recorded before you signed in is sent on the next sync. Per-bar takes recorded from a single line stay on the device that made them.
 
 A free-plan Supabase project pauses after about a week without use; sync shows a connection error until the project is restored from the dashboard.
 
@@ -70,7 +71,7 @@ A free-plan Supabase project pauses after about a week without use; sync shows a
 
 Everything lives in `localStorage` (lyrics, settings, versions) and IndexedDB (audio takes) in your browser. There is no analytics. Nothing is uploaded unless you sign in, and signing out leaves every song on the device.
 
-With sync on, your songs, settings, folders, snippet vault, taught pronunciations and cover art are stored in your Supabase project. **Erase my cloud copy** in the sync sheet removes what the account holds without touching this browser. Shared songs are the one case where your lyrics are readable by a second person: an invite link adds them as editor or viewer until the owner removes them. Passwords are handled by Supabase Auth and never touch Flowstate code.
+With sync on, your songs, settings, folders, snippet vault, taught pronunciations, cover art and full-song audio are stored in your Supabase project. **Erase my cloud copy** in the sync sheet removes what the account holds without touching this browser. Shared songs are the one case where your lyrics are readable by a second person: an invite link adds them as editor or viewer until the owner removes them. Passwords are handled by Supabase Auth and never touch Flowstate code.
 
 Export a backup from Settings to move your library without an account. If two tabs have the same library open, the second one stops writing and offers to load the other tab's version instead of silently overwriting it.
 
