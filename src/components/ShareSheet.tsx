@@ -148,7 +148,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     try {
       const done = await cloud.sharing.unpublish(song.id)
       if (!done) {
-        setPublicNote('Only the song’s owner can take its public page down.')
+        setPublicNote('Only someone who can edit this song can take its public page down.')
         return
       }
       setSlug(null)
@@ -201,7 +201,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     try {
       const done = await cloud.sharing.revokeInvite(invite.token)
       if (!done) {
-        setNote('Only the song’s owner can revoke a link.')
+        setNote('Only someone who can edit this song can revoke a link.')
         return
       }
       setInvites((list) => list.filter((item) => item.token !== invite.token))
@@ -280,8 +280,9 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     </button>
                   </div>
                   <p className="auth-note">
-                    Anyone with this link reads the lyrics — no account, no editing. Taking it down
-                    retires the link for good.
+                    Anyone with this link reads the lyrics — no account, no editing. Anyone who can
+                    edit the song can publish it or take it down, and taking it down retires the
+                    link for good.
                   </p>
                 </>
               ) : (
@@ -333,7 +334,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
               )}
               <p className="auth-note">
                 These links don’t expire. Anyone with one joins the song under that role after
-                signing in — revoke a link here to stop new people joining.
+                signing in. Anyone who can edit the song can create or revoke a link.
               </p>
             </div>
             {note && <p className="auth-note is-error">{note}</p>}
