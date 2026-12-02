@@ -61,6 +61,10 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       member.email.trim().toLowerCase() === (cloud.email ?? '').trim().toLowerCase(),
   )
   const isOwner = self?.role === 'owner'
+  // The same rule the database applies to publishing, updating and taking a page
+  // down (`can_edit_song`). Until the member list names this account, the sheet
+  // offers no edit action rather than one that will be refused.
+  const canEdit = self?.role === 'owner' || self?.role === 'editor'
 
   useEffect(() => {
     if (!open) return
@@ -321,7 +325,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     <button className="ghost-btn sm" onClick={() => void sharePublic()}>
                       <Share2 size={13} /> Share…
                     </button>
-                    {stale && (
+                    {canEdit && stale && (
                       <button
                         className="ghost-btn sm"
                         onClick={() => void updateShared()}
@@ -330,15 +334,17 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                         <RefreshCw size={13} /> {updating ? 'Updating…' : 'Update shared copy'}
                       </button>
                     )}
-                    <button
-                      className="ghost-btn sm danger"
-                      onClick={() => void unpublish()}
-                      disabled={publishing || updating}
-                    >
-                      {publishing ? 'Taking down…' : 'Take it down'}
-                    </button>
+                    {canEdit && (
+                      <button
+                        className="ghost-btn sm danger"
+                        onClick={() => void unpublish()}
+                        disabled={publishing || updating}
+                      >
+                        {publishing ? 'Taking down…' : 'Take it down'}
+                      </button>
+                    )}
                   </div>
-                  {stale && (
+                  {canEdit && stale && (
                     <p className="auth-note">
                       This song has changed since you shared it. The page still shows the copy you
                       froze — update it when you want people to see the new version.
@@ -359,13 +365,19 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     takes and the beat stay out of it. It is a copy of the song as it is now — later
                     edits stay private until you update it.
                   </p>
-                  <button
-                    className="primary-btn"
-                    onClick={() => void publish()}
-                    disabled={publishing}
-                  >
-                    <Globe size={15} /> {publishing ? 'Sharing…' : 'Share page'}
-                  </button>
+                  {canEdit ? (
+                    <button
+                      className="primary-btn"
+                      onClick={() => void publish()}
+                      disabled={publishing}
+                    >
+                      <Globe size={15} /> {publishing ? 'Sharing…' : 'Share page'}
+                    </button>
+                  ) : (
+                    <p className="auth-note">
+                      Only someone who can edit this song can share a public page.
+                    </p>
+                  )}
                 </>
               )}
               {publicNote && <p className="auth-note is-error">{publicNote}</p>}
@@ -373,18 +385,22 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
 
             <div className="share-block">
               <span className="field-label">Writer invite</span>
-              <Segmented
-                value={role}
-                onChange={setRole}
-                options={[
-                  { value: 'editor', label: 'Edit' },
-                  { value: 'viewer', label: 'Read only' },
-                ]}
-                ariaLabel="Invite role"
-              />
-              <button className="ghost-btn" onClick={() => void createLink()} disabled={busy}>
-                <Link2 size={15} /> {busy ? 'Creating…' : 'Create an invite link'}
-              </button>
+              {canEdit && (
+                <>
+                  <Segmented
+                    value={role}
+                    onChange={setRole}
+                    options={[
+                      { value: 'editor', label: 'Edit' },
+                      { value: 'viewer', label: 'Read only' },
+                    ]}
+                    ariaLabel="Invite role"
+                  />
+                  <button className="ghost-btn" onClick={() => void createLink()} disabled={busy}>
+                    <Link2 size={15} /> {busy ? 'Creating…' : 'Create an invite link'}
+                  </button>
+                </>
+              )}
               {link && (
                 <div className="share-link">
                   <input
