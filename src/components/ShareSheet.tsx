@@ -280,9 +280,9 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                     </button>
                   </div>
                   <p className="auth-note">
-                    Anyone with this link reads the lyrics — no account, no editing. Anyone who can
-                    edit the song can publish it or take it down, and taking it down retires the
-                    link for good.
+                    Anyone with this link reads the lyrics — no account, no editing — and a paste
+                    shows the song’s title and a card. Anyone who can edit the song can publish it or
+                    take it down, and taking it down retires the link for good.
                   </p>
                 </>
               ) : (

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @import '/node_modules/@fontsource/lora/400.css';
+      @import '/node_modules/@fontsource/inter/500.css';
+
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      body {
+        background: #faf7f0;
+        color: #2b2a32;
+        font-family: 'Inter', system-ui, sans-serif;
+        display: grid;
+        grid-template-columns: 1fr 430px;
+        gap: 56px;
+        align-items: center;
+        padding: 64px 72px;
+        box-sizing: border-box;
+        position: relative;
+      }
+      .grain {
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(900px 500px at 8% -10%, rgba(91, 106, 160, 0.1), transparent 60%),
+          radial-gradient(700px 420px at 100% 110%, rgba(26, 168, 143, 0.1), transparent 60%);
+      }
+      .left,
+      .right {
+        position: relative;
+      }
+      .eyebrow {
+        margin: 0 0 22px;
+        font-size: 15px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #85818d;
+      }
+      h1 {
+        margin: 0 0 26px;
+        font-family: 'Lora', Georgia, serif;
+        font-weight: 400;
+        font-size: 78px;
+        line-height: 1.02;
+        letter-spacing: -0.03em;
+      }
+      h1 em {
+        font-style: italic;
+        color: #5b6aa0;
+      }
+      p.lede {
+        margin: 0 0 40px;
+        max-width: 30ch;
+        font-size: 21px;
+        line-height: 1.55;
+        color: #4d4a55;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 17px;
+        color: #4d4a55;
+      }
+      .brand svg {
+        width: 40px;
+        height: 22px;
+        color: #1aa88f;
+      }
+      .card {
+        background: #fffdf8;
+        border: 1px solid rgba(56, 50, 44, 0.14);
+        border-radius: 26px;
+        box-shadow: 0 30px 60px rgba(50, 40, 30, 0.14);
+        padding: 36px 34px 32px;
+        transform: rotate(-1.6deg);
+      }
+      .card .kind {
+        margin: 0 0 14px;
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #85818d;
+      }
+      .card h2 {
+        margin: 0 0 20px;
+        font-family: 'Lora', Georgia, serif;
+        font-weight: 400;
+        font-size: 40px;
+        letter-spacing: -0.02em;
+      }
+      .card .line {
+        margin: 0 0 4px;
+        font-family: 'Lora', Georgia, serif;
+        font-size: 21px;
+        line-height: 1.5;
+      }
+      .card .foot {
+        margin-top: 26px;
+        padding-top: 16px;
+        border-top: 1px solid rgba(56, 50, 44, 0.12);
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #85818d;
+      }
+      .pill {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(56, 50, 44, 0.16);
+        color: #5b6aa0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grain"></div>
+    <div class="left">
+      <p class="eyebrow">Flowstate · shared lyrics</p>
+      <h1>Lyrics worth<br /><em>sharing.</em></h1>
+      <p class="lede">Publish a song and anyone with the link can read it — no account, no download.</p>
+      <div class="brand">
+        <svg viewBox="0 0 32 18" fill="currentColor" aria-hidden>
+          <path d="M0 7.5c4.8-6.6 9.6-6.6 14.4 0s9.6 6.6 14.4 0v5.2c-4.8 6.6-9.6 6.6-14.4 0S4.8 6.1 0 12.7z" />
+        </svg>
+        <span>flowstate</span>
+      </div>
+    </div>
+    <div class="right">
+      <div class="card">
+        <p class="kind">Verse 1</p>
+        <h2>Night Bus</h2>
+        <p class="line">Last bus home, window full of rain</p>
+        <p class="line">Counting streetlamps like a name</p>
+        <div class="foot">
+          <span class="pill">Read-only link</span>
+          <span>Verse · Hook</span>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { supabaseUrl } from './client'
 
 export type ShareRole = 'editor' | 'viewer'
 
@@ -29,8 +30,21 @@ export function inviteUrl(token: string): string {
   return url.toString()
 }
 
-/** A read-only page anyone can open, no account and no session. */
+/**
+ * The Edge Function that answers a published link with per-song preview tags.
+ * Its path is real, so a chat client can fetch it; a fragment never is.
+ */
+export function songPageUrl(origin: string, slug: string): string {
+  return `${origin.replace(/\/+$/, '')}/functions/v1/song-page/${encodeURIComponent(slug)}`
+}
+
+/**
+ * The shareable address for a published song: the preview page when this build
+ * knows its cloud project, and the in-app reader when it does not. Either way
+ * the reader sees the same lyrics; only the link preview differs.
+ */
 export function publicUrl(slug: string): string {
+  if (supabaseUrl) return songPageUrl(supabaseUrl, slug)
   const url = new URL(window.location.href)
   url.search = ''
   url.hash = `/s/${encodeURIComponent(slug)}`

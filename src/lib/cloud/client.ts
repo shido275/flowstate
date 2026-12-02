@@ -7,6 +7,12 @@ const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
 /** Builds without cloud credentials simply never show the sync UI. */
 export const cloudConfigured = Boolean(url && key)
 
+/**
+ * The project origin, used to build preview links for published songs. Null in
+ * a local-only build, where a public link falls back to the in-app reader.
+ */
+export const supabaseUrl = url ? url.replace(/\/+$/, '') : null
+
 let pending: Promise<SupabaseClient | null> | null = null
 
 /**
