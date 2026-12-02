@@ -9,6 +9,7 @@ import {
   getCoverBlob,
   getTakeBlob,
   loadOwnerId,
+  markCloudErased,
   markTakeUploaded,
   putCoverBlob,
   putTakeBlob,
@@ -464,8 +465,10 @@ export function useCloudSync(
     if (!supabase) return 'Could not reach the cloud. Try again in a moment.'
     const { error: eraseError } = await supabase.rpc('delete_my_data')
     if (eraseError) return messageOf(eraseError, 'The cloud copy could not be erased. Try again.')
-    // The bucket is empty now, so the next visit has to send the audio again.
+    // The bucket is empty now, so the next visit has to send the audio again and
+    // a take recorded elsewhere can no longer be assumed to be in the account.
     forgetTakeUploads()
+    markCloudErased()
     saveOwnerId(null)
     await signOut()
     return null

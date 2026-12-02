@@ -6,8 +6,9 @@ import { BeatEngine } from '../lib/audio'
 import { buildLrc, lrcStamp, plainFromPoints, trackSeconds, type SyncPoint } from '../lib/lrc'
 import { publishLyrics } from '../lib/lrclib'
 import { beatSource } from '../lib/beatAudio'
-import { TAKE_UPLOADS_EVENT, deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
-import { fetchTakeAudio, takeInAccount } from '../lib/cloud/takeAudio'
+import { deviceId, getTakeBlob, putTakeBlob, takeLocation } from '../lib/storage'
+import { fetchTakeAudio } from '../lib/cloud/takeAudio'
+import { useTakeLocations } from '../lib/cloud/useTakeLocations'
 
 interface Props {
   song: Song
@@ -71,7 +72,12 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
   const [uploading, setUploading] = useState(false)
   // A full song that only lives in the account downloads when the clock starts.
   const [fetching, setFetching] = useState(false)
-  const [accountTakes, setAccountTakes] = useState<Set<string>>(() => new Set())
+  // Which takes the account actually holds, asked when this panel opens.
+  const { verified, local } = useTakeLocations(
+    song.id,
+    song.takes.map((item) => item.id),
+    true,
+  )
   const startRef = useRef(0)
   const engineRef = useRef<BeatEngine | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -85,15 +91,6 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
   const lrc = buildLrc({ title: song.title, artist, album, points })
   const filled = points.filter((point) => point.text.trim()).length
   const stamped = Math.min(nextIndex, filled)
-
-  // Where each take's audio lives, read again when a sync pass marks one sent.
-  useEffect(() => {
-    const refresh = () =>
-      setAccountTakes(new Set(song.takes.filter(takeInAccount).map((item) => item.id)))
-    refresh()
-    window.addEventListener(TAKE_UPLOADS_EVENT, refresh)
-    return () => window.removeEventListener(TAKE_UPLOADS_EVENT, refresh)
-  }, [song.takes])
 
   // Bars added or removed while this panel is open get a place on the beat too.
   useEffect(() => {
@@ -328,7 +325,12 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
             <option value="">The beat</option>
             {song.takes.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.name} · {accountTakes.has(item.id) ? 'in your account' : 'on this device'}
+                {item.name} ·{' '}
+                {takeLocation(item, verified, local) === 'account'
+                  ? 'in your account'
+                  : takeLocation(item, verified, local) === 'device'
+                    ? 'on this device'
+                    : 'audio not available'}
               </option>
             ))}
           </select>

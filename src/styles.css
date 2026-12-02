@@ -1792,6 +1792,7 @@ html.kb-open .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
 .take-origin.is-fetching,
 .take-origin.is-sending { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .take-origin.is-failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.take-origin.is-missing { color: var(--muted); border-style: dashed; }
 
 /* A failed send is explained under its row, not squeezed into the badge. */
 .take-entry { display: flex; flex-direction: column; }

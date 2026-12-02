@@ -126,6 +126,18 @@ async function listNames(client: SupabaseClient, prefix: string): Promise<string
 }
 
 /**
+ * The take ids the account holds for one song. A folder listing reads names and
+ * sizes, not audio, so it is cheap enough to ask whenever a take list opens —
+ * which is how the badges check the account instead of inferring it.
+ */
+export async function listSongTakeIds(
+  client: SupabaseClient,
+  songId: string,
+): Promise<Set<string>> {
+  return new Set(await listNames(client, songId))
+}
+
+/**
  * Every take in the bucket, as `<song id>/<take id>`. The read policy filters the
  * listing, so this only ever shows songs this account is a member of — and a song
  * that has not been pulled onto this device yet does not appear at all.

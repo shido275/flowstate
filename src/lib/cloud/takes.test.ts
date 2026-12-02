@@ -4,6 +4,7 @@ import {
   TAKES_BUCKET,
   downloadTakeAudio,
   isTakePath,
+  listSongTakeIds,
   listTakePaths,
   removeTakes,
   takePath,
@@ -164,6 +165,28 @@ describe('clearing take audio', () => {
     expect(isTakePath('song-1/take-1')).toBe(true)
     expect(isTakePath('song-1/take-1/part')).toBe(false)
     expect(isTakePath('take-1')).toBe(false)
+  })
+
+  it('reads which takes one song holds without downloading any audio', async () => {
+    const listing: Record<string, { name: string }[]> = {
+      'song-1': [{ name: 'take-1' }, { name: 'take-2' }],
+    }
+    const listed: string[] = []
+    const client = {
+      storage: {
+        from: () => ({
+          list: async (prefix: string) => {
+            listed.push(prefix)
+            return { data: listing[prefix] ?? [], error: null }
+          },
+        }),
+      },
+    } as unknown as SupabaseClient
+
+    await expect(listSongTakeIds(client, 'song-1')).resolves.toEqual(
+      new Set(['take-1', 'take-2']),
+    )
+    expect(listed).toEqual(['song-1'])
   })
 
   it('reports a listing the account is not allowed to make', async () => {

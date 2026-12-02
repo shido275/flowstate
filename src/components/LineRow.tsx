@@ -19,11 +19,13 @@ import {
   getTakeBlob,
   putTakeBlob,
   requestPersistentStorage,
+  takeLocation,
   takeUploadFailure,
   takeUploading,
   type TakeUploadFailure,
 } from '../lib/storage'
-import { fetchTakeAudio, takeInAccount } from '../lib/cloud/takeAudio'
+import { fetchTakeAudio } from '../lib/cloud/takeAudio'
+import { useTakeLocations } from '../lib/cloud/useTakeLocations'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { SyllableGlyph } from './ui'
 
@@ -104,7 +106,6 @@ export default function LineRow({
   // Audio that only the account holds is fetched on the first play; the row says
   // what that wait is, and where each take's audio lives once it settles.
   const [fetchingId, setFetchingId] = useState<string | null>(null)
-  const [accountTakes, setAccountTakes] = useState<Set<string>>(() => new Set())
   const [uploading, setUploading] = useState<Set<string>>(() => new Set())
   const [failures, setFailures] = useState<Record<string, TakeUploadFailure>>({})
   const [ghostIdx, setGhostIdx] = useState(0)
@@ -157,11 +158,18 @@ export default function LineRow({
     }
   }, [])
 
-  // Upload marks, in-flight sends and failures change while this pop is open,
-  // when a sync pass sends the line's takes, so read them again on each event.
+  // The badges ask the account which takes it holds once the pop opens, then fall
+  // back to this browser's own upload marks when it cannot be asked.
+  const { verified, local } = useTakeLocations(
+    song.id,
+    line.takes.map((take) => take.id),
+    takesOpen,
+  )
+
+  // In-flight sends and failures change while this pop is open, when a sync pass
+  // sends the line's takes, so read them again on each event.
   useEffect(() => {
     const refresh = () => {
-      setAccountTakes(new Set(line.takes.filter(takeInAccount).map((take) => take.id)))
       setUploading(new Set(line.takes.filter((take) => takeUploading(take.id)).map((take) => take.id)))
       const failed: Record<string, TakeUploadFailure> = {}
       for (const take of line.takes) {
@@ -496,8 +504,9 @@ export default function LineRow({
               <p className="pop-hint">Takes stay attached to this bar and follow the song when you are signed in.</p>
             )}
             {line.takes.map((take) => {
+              const location = takeLocation(take, verified, local)
               // A take the account already holds is never described as a failed send.
-              const failure = accountTakes.has(take.id) ? undefined : failures[take.id]
+              const failure = location === 'account' ? undefined : failures[take.id]
               return (
                 <div className="take-entry" key={take.id}>
                   <div className="take-row">
@@ -540,19 +549,26 @@ export default function LineRow({
                       >
                         Upload failed
                       </span>
-                    ) : accountTakes.has(take.id) ? (
+                    ) : location === 'account' ? (
                       <span
                         className="take-origin is-account"
                         title="Saved to your account — plays on any device you sign in on"
                       >
                         In account
                       </span>
-                    ) : (
+                    ) : location === 'device' ? (
                       <span
                         className="take-origin is-device"
                         title="Only on this device — it uploads with the song once you are signed in and online"
                       >
                         This device
+                      </span>
+                    ) : (
+                      <span
+                        className="take-origin is-missing"
+                        title="Not in your account and not on this device — the audio itself is gone"
+                      >
+                        Not available
                       </span>
                     )}
                     <button className="icon-mini danger" onClick={() => void removeTake(take.id)} aria-label="Delete take">

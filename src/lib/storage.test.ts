@@ -3,10 +3,13 @@ import type { Song } from '../types'
 import { newSong } from '../types'
 import {
   forgetDownloadedTake,
+  markCloudErased,
   markTakeDownloaded,
+  markTakeUploaded,
   normalizeSong,
   parseState,
   takeDownloaded,
+  takeLocation,
 } from './storage'
 
 /** Enough of localStorage for the marks, which never touch IndexedDB. */
@@ -97,6 +100,72 @@ describe('downloaded take marks', () => {
       expect(takeDownloaded('take-recorded')).toBe(false)
       forgetDownloadedTake('take-1')
       expect(takeDownloaded('take-1')).toBe(false)
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  })
+})
+
+describe('take location', () => {
+  /** A clean browser: this device, no marks, no erased account. */
+  function browser(device = 'dev-this') {
+    const storage = memoryStorage()
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
+    storage.setItem('flowstate.device.v1', device)
+    return storage
+  }
+
+  const take = (id: string, device?: string) => ({
+    id,
+    name: id,
+    duration: 1000,
+    createdAt: 1,
+    device,
+  })
+
+  it('believes the account listing over anything it had inferred', () => {
+    browser()
+    try {
+      expect(takeLocation(take('a', 'dev-other'), new Set(['a']), new Set())).toBe('account')
+      // The account listed the song and did not have this take, so it is not there.
+      expect(takeLocation(take('b', 'dev-other'), new Set(['a']), new Set())).toBe('missing')
+      expect(takeLocation(take('c', 'dev-other'), new Set(['a']), new Set(['c']))).toBe('device')
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  })
+
+  it('stops calling a take from another device "in account" once the copy is erased', () => {
+    browser()
+    try {
+      const other = take('a', 'dev-other')
+      expect(takeLocation(other, null, new Set())).toBe('account')
+      markCloudErased()
+      expect(takeLocation(other, null, new Set())).toBe('missing')
+      // A download that survived the erase is still playable here.
+      expect(takeLocation(other, null, new Set(['a']))).toBe('device')
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  })
+
+  it('takes an upload mark as proof when the account cannot be asked', () => {
+    browser()
+    try {
+      expect(takeLocation(take('a', 'dev-this'), null, new Set())).toBe('missing')
+      markTakeUploaded('a')
+      expect(takeLocation(take('a', 'dev-this'), null, new Set())).toBe('account')
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  })
+
+  it('reads a take recorded here as local only while its audio is here', () => {
+    browser()
+    try {
+      const mine = take('a', 'dev-this')
+      expect(takeLocation(mine, null, new Set(['a']))).toBe('device')
+      expect(takeLocation(take('b', 'dev-this'), null, new Set())).toBe('missing')
     } finally {
       Reflect.deleteProperty(globalThis, 'localStorage')
     }

@@ -1,22 +1,31 @@
-import type { Take } from '../../types'
 import {
-  deviceId,
+  clearCloudErased,
   markTakeDownloaded,
   markTakeUploaded,
   putTakeBlob,
-  takeUploaded,
 } from '../storage'
 import { cloudConfigured, loadSupabase } from './client'
-import { downloadTakeAudio } from './takes'
+import { downloadTakeAudio, listSongTakeIds } from './takes'
 
 /**
- * Where a take's audio actually is: recorded on another device means the song
- * reached this browser through the account, so the audio is there too. A take
- * recorded here counts as uploaded once the sync pass has sent it.
+ * The take ids the account actually holds for a song, or null when it cannot be
+ * asked: signed out, offline, or no bucket. A folder listing returns names and
+ * sizes, not audio, so the badges can check the account each time a list opens.
  */
-export function takeInAccount(take: Take): boolean {
-  if (take.device && take.device !== deviceId()) return true
-  return takeUploaded(take.id)
+export async function accountTakeIds(songId: string): Promise<Set<string> | null> {
+  if (!cloudConfigured) return null
+  const client = await loadSupabase().catch(() => null)
+  if (!client) return null
+  const { data } = await client.auth.getSession()
+  if (!data.session) return null
+  try {
+    const ids = await listSongTakeIds(client, songId)
+    // Audio in the account means the erased marker has been overtaken.
+    if (ids.size) clearCloudErased()
+    return ids
+  } catch {
+    return null
+  }
 }
 
 /**

@@ -19,12 +19,14 @@ import {
   getTakeBlob,
   putTakeBlob,
   requestPersistentStorage,
+  takeLocation,
   takeUploadFailure,
   takeUploading,
   type TakeUploadFailure,
 } from '../lib/storage'
 import { beatSource, warmBeat } from '../lib/beatAudio'
-import { fetchTakeAudio, takeInAccount } from '../lib/cloud/takeAudio'
+import { fetchTakeAudio } from '../lib/cloud/takeAudio'
+import { useTakeLocations } from '../lib/cloud/useTakeLocations'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { IconButton, Sheet, Switch } from './ui'
 
@@ -46,7 +48,6 @@ export default function SongTakeSheet({ open, song, settings, cloud, onClose, on
   // Pressing play on audio that never came to this device downloads it first;
   // the row says what that wait is.
   const [fetchingId, setFetchingId] = useState<string | null>(null)
-  const [accountTakes, setAccountTakes] = useState<Set<string>>(() => new Set())
   // Each take's upload as the sync pass is doing it: in flight, or failed with
   // the reason the account gave, so the row can say which and offer a retry.
   const [uploading, setUploading] = useState<Set<string>>(() => new Set())
@@ -70,12 +71,19 @@ export default function SongTakeSheet({ open, song, settings, cloud, onClose, on
     return () => window.clearInterval(timer)
   }, [recording])
 
-  // Upload marks, in-flight sends and failures all change while this sheet is
-  // open, when a sync pass sends a take, so the list reads them again rather
-  // than keeping the first answer.
+  // The badges ask the account which takes it holds, and where that cannot be
+  // asked they fall back to this browser's own upload marks.
+  const { verified, local } = useTakeLocations(
+    song.id,
+    song.takes.map((take) => take.id),
+    open,
+  )
+
+  // In-flight sends and failures change while this sheet is open, when a sync
+  // pass sends a take, so the list reads them again rather than keeping the
+  // first answer.
   useEffect(() => {
     const refresh = () => {
-      setAccountTakes(new Set(song.takes.filter(takeInAccount).map((take) => take.id)))
       setUploading(new Set(song.takes.filter((take) => takeUploading(take.id)).map((take) => take.id)))
       const failed: Record<string, TakeUploadFailure> = {}
       for (const take of song.takes) {
@@ -384,9 +392,10 @@ export default function SongTakeSheet({ open, song, settings, cloud, onClose, on
         ) : (
           <div className="song-take-list">
             {song.takes.map((take) => {
+              const location = takeLocation(take, verified, local)
               // A take the account already holds is never described as a failed
               // send, whatever a stale record says.
-              const failure = accountTakes.has(take.id) ? undefined : failures[take.id]
+              const failure = location === 'account' ? undefined : failures[take.id]
               return (
                 <div className="take-entry" key={take.id}>
                   <div className="take-row">
@@ -432,19 +441,26 @@ export default function SongTakeSheet({ open, song, settings, cloud, onClose, on
                       >
                         Upload failed
                       </span>
-                    ) : accountTakes.has(take.id) ? (
+                    ) : location === 'account' ? (
                       <span
                         className="take-origin is-account"
                         title="Saved to your account — plays on any device you sign in on"
                       >
                         In account
                       </span>
-                    ) : (
+                    ) : location === 'device' ? (
                       <span
                         className="take-origin is-device"
                         title="Only on this device — it uploads with the song once you are signed in and online"
                       >
                         This device
+                      </span>
+                    ) : (
+                      <span
+                        className="take-origin is-missing"
+                        title="Not in your account and not on this device — the audio itself is gone"
+                      >
+                        Not available
                       </span>
                     )}
                     <button className="icon-mini danger" onClick={() => void removeTake(take)} aria-label="Delete take">

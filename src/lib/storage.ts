@@ -1,4 +1,4 @@
-import type { AppState, CoverArt, Genre, Song } from '../types'
+import type { AppState, CoverArt, Genre, Song, Take } from '../types'
 import {
   DEFAULT_COVER_TYPE,
   DEFAULT_FOLDER,
@@ -655,6 +655,82 @@ export async function clearDownloadedTakes(): Promise<number> {
   }
   announceTakeUploads()
   return freed
+}
+
+/* ------------------------------ take location ------------------------------ */
+
+/**
+ * Set once this account's cloud copy has been erased. A take recorded on another
+ * device used to be proof enough that the account held its audio; after an erase
+ * that is no longer true, so the inference has to stop vouching for it.
+ */
+const CLOUD_ERASED = 'flowstate.cloud.erased.v1'
+
+export function cloudErased(): boolean {
+  try {
+    return localStorage.getItem(CLOUD_ERASED) !== null
+  } catch {
+    return false
+  }
+}
+
+export function markCloudErased(): void {
+  try {
+    localStorage.setItem(CLOUD_ERASED, String(Date.now()))
+  } catch {
+    // Nothing to record; the marks are already forgotten in this session.
+  }
+}
+
+/**
+ * Called when a listing proves the account holds audio again — after signing in
+ * to an account that was never erased, the old marker no longer applies.
+ */
+export function clearCloudErased(): void {
+  try {
+    localStorage.removeItem(CLOUD_ERASED)
+  } catch {
+    // Nothing stored, nothing to clear.
+  }
+}
+
+/** Which take ids have a blob in IndexedDB right now. */
+export async function takeBlobIds(): Promise<Set<string>> {
+  const db = await openDb()
+  const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+    const tx = db.transaction(TAKES, 'readonly')
+    const request = tx.objectStore(TAKES).getAllKeys()
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  db.close()
+  return new Set(keys.map(String))
+}
+
+/** Where a take's audio can actually be heard right now. */
+export type TakeLocation = 'account' | 'device' | 'missing'
+
+/**
+ * The badge's answer. `verified` is the set of take ids the account's bucket
+ * listed for the song, or null when this browser could not ask (signed out,
+ * offline, no bucket). A mark left by a successful upload — or by a download
+ * from the account — is evidence too, which is what keeps a take saved before
+ * site data was cleared from reading as "this device" when it is in the account.
+ */
+export function takeLocation(
+  take: Take,
+  verified: Set<string> | null,
+  local: Set<string>,
+): TakeLocation {
+  if (verified?.has(take.id)) return 'account'
+  if (takeUploaded(take.id)) return 'account'
+  const here = local.has(take.id)
+  if (verified) return here ? 'device' : 'missing'
+  if (here) return 'device'
+  // Nothing here and no answer from the account. A take recorded elsewhere came
+  // to this browser through the account, unless that copy has since been erased.
+  if (take.device && take.device !== deviceId() && !cloudErased()) return 'account'
+  return 'missing'
 }
 
 /** Pressing Retry: the next pass is allowed to send this take again. */
