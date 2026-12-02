@@ -11,12 +11,16 @@
  * not. A browser is then handed to the app's reader at `#/s/<slug>`; a chat
  * client only ever reads the tags.
  *
+ * `song-page/invite/<token>` is the same treatment for an invite link: it names
+ * the song the invitation is for, and keeps the token out of every tag a chat
+ * client reads. The token travels only in the redirect that opens the app.
+ *
  * Deploy it public so crawlers can reach it:
  *
  *   supabase functions deploy song-page --no-verify-jwt
  *   supabase secrets set APP_ORIGIN=https://<user>.github.io/<repo>/
  */
-import { describeSong, escapeHtml, shareCardUrl } from '../_shared/publicMeta.ts'
+import { describeInvite, describeSong, escapeHtml, shareCardUrl } from '../_shared/publicMeta.ts'
 
 const APP_ORIGIN = (Deno.env.get('APP_ORIGIN') ?? 'https://shido275.github.io/flowstate/').replace(
   /\/?$/,
@@ -42,6 +46,11 @@ const FALLBACK_IMAGE: PreviewImage = {
   height: 630,
 }
 
+interface InviteSong {
+  title?: string | null
+  artist?: string | null
+}
+
 interface PublishedSong {
   title?: string | null
   artist?: string | null
@@ -64,8 +73,11 @@ function layout(options: {
   imageAlt: string
   body: string
   refresh?: string | null
+  /** An invite is a door, not an article. */
+  type?: 'article' | 'website'
 }): string {
-  const { title, description, canonical, image, imageAlt, body, refresh } = options
+  const { title, description, canonical, image, imageAlt, body, refresh, type = 'article' } =
+    options
   const redirect = refresh
     ? `<script>location.replace(${JSON.stringify(refresh).replace(/</g, '\\u003c')})</script>`
     : ''
@@ -78,7 +90,7 @@ function layout(options: {
 <meta name="description" content="${escapeHtml(description)}">
 <link rel="canonical" href="${escapeHtml(canonical)}">
 <link rel="icon" href="${APP_ORIGIN}icons/favicon-32.png">
-<meta property="og:type" content="article">
+<meta property="og:type" content="${type}">
 <meta property="og:site_name" content="Flowstate">
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
@@ -153,6 +165,68 @@ async function previewImage(slug: string): Promise<PreviewImage> {
   return FALLBACK_IMAGE
 }
 
+/** Title and artist for a live invite token; `public_invite` returns nothing else. */
+async function inviteSong(token: string): Promise<InviteSong | null> {
+  if (!SUPABASE_URL || !ANON_KEY) return null
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_invite`, {
+    method: 'POST',
+    headers: {
+      apikey: ANON_KEY,
+      authorization: `Bearer ${ANON_KEY}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ p_token: token }),
+  })
+  if (!response.ok) return null
+  const body = await response.json()
+  return body && typeof body === 'object' ? (body as InviteSong) : null
+}
+
+/**
+ * The invitation's own preview. Nothing in the tags carries the token: the
+ * canonical address is the app itself, the description names the song and stops
+ * there, and a link that is dead reads like any other dead page. The redirect is
+ * where the token is handed over, and it is not something a crawler quotes.
+ */
+async function invitePage(token: string): Promise<Response> {
+  if (!token) return notFound(APP_ORIGIN)
+
+  let invite: InviteSong | null = null
+  try {
+    invite = await inviteSong(token)
+  } catch {
+    return new Response('The invitation could not be read just now.', {
+      status: 500,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    })
+  }
+  if (!invite) return notFound(APP_ORIGIN)
+
+  const title = (invite.title ?? '').trim() || 'Untitled song'
+  const description = describeInvite(invite)
+  const body = `<h1>${escapeHtml(title)}</h1>
+<p>You have been invited to write on this song.</p>
+<p>Opening your invitation…</p>`
+
+  return new Response(
+    layout({
+      title: `${title} — an invitation on Flowstate`,
+      description,
+      canonical: APP_ORIGIN,
+      image: FALLBACK_IMAGE,
+      imageAlt: 'Flowstate — lyrics worth sharing',
+      body,
+      refresh: `${APP_ORIGIN}?invite=${encodeURIComponent(token)}`,
+      type: 'website',
+    }),
+    {
+      status: 200,
+      // A URL that carries a capability does not belong in a shared cache.
+      headers: { 'content-type': HTML, 'cache-control': 'no-store' },
+    },
+  )
+}
+
 function notFound(canonical: string): Response {
   return new Response(
     layout({
@@ -171,6 +245,19 @@ function notFound(canonical: string): Response {
 
 Deno.serve(async (request) => {
   const url = new URL(request.url)
+
+  const fromInvite = url.pathname.match(/song-page\/invite\/([^/]+)\/?$/)
+  if (fromInvite) {
+    let token = ''
+    try {
+      token = decodeURIComponent(fromInvite[1]).trim()
+    } catch {
+      // A malformed escape is just an address that names no invitation.
+      token = ''
+    }
+    return invitePage(token)
+  }
+
   const fromPath = url.pathname.match(/song-page\/([^/]+)\/?$/)
   const raw = fromPath ? fromPath[1] : (url.searchParams.get('s') ?? '')
   let slug = ''

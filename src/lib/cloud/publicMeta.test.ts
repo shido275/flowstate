@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  describeInvite,
   describeSong,
   escapeHtml,
   firstLines,
+  invitePageUrl,
   shareCardPath,
   shareCardUrl,
 } from '../../../supabase/functions/_shared/publicMeta'
@@ -69,6 +71,37 @@ describe('public share address', () => {
   it('encodes a slug rather than trusting it', () => {
     expect(songPageUrl('https://x.test', 'a b/c')).toBe(
       'https://x.test/functions/v1/song-page/a%20b%2Fc',
+    )
+  })
+})
+
+describe('invite preview', () => {
+  it('names the song and asks the reader to join it', () => {
+    expect(describeInvite({ title: 'Night Bus', artist: 'Shido' })).toBe(
+      'Night Bus by Shido — an invitation to write on Flowstate.',
+    )
+    expect(describeInvite({ title: 'Night Bus' })).toBe(
+      'Night Bus — an invitation to write on Flowstate.',
+    )
+  })
+
+  it('never quotes the lyrics or the token in the description', () => {
+    const invite = { title: 'Night Bus', artist: 'Shido', token: 'abcdef0123456789' }
+    expect(describeInvite(invite)).not.toContain('abcdef0123456789')
+  })
+
+  it('stays inside the length a chat client shows', () => {
+    const description = describeInvite({ title: 'a'.repeat(400) })
+    expect(description.length).toBeLessThanOrEqual(180)
+    expect(description.endsWith('…')).toBe(true)
+  })
+
+  it('builds the invited page from the project origin', () => {
+    expect(invitePageUrl('https://abcd.supabase.co/', 'abcdef0123456789')).toBe(
+      'https://abcd.supabase.co/functions/v1/song-page/invite/abcdef0123456789',
+    )
+    expect(invitePageUrl('https://x.test', 'a b/c')).toBe(
+      'https://x.test/functions/v1/song-page/invite/a%20b%2Fc',
     )
   })
 })

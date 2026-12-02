@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { invitePageUrl } from '../../../supabase/functions/_shared/publicMeta'
 import { supabaseUrl } from './client'
 
 export type ShareRole = 'editor' | 'viewer'
@@ -22,8 +23,15 @@ function rows<T>(data: unknown): T[] {
   return data ? [data as T] : []
 }
 
-/** A link anybody with the URL can redeem once they are signed in. */
+/**
+ * A link anybody with the URL can redeem once they are signed in. It points at
+ * the Edge Function's invited page when this build knows its cloud project, so a
+ * paste names the song; the page then sends the reader to `?invite=<token>`,
+ * which is what the app redeems. Without a cloud project it is that address
+ * already, and the preview is the site's own.
+ */
 export function inviteUrl(token: string): string {
+  if (supabaseUrl) return invitePageUrl(supabaseUrl, token)
   const url = new URL(window.location.href)
   url.hash = ''
   url.search = `?invite=${encodeURIComponent(token)}`

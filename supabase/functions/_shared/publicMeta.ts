@@ -71,6 +71,30 @@ export function shareCardUrl(projectUrl: string, slug: string): string {
   return `${projectUrl.replace(/\/+$/, '')}/storage/v1/object/public/${SHARE_CARD_BUCKET}/${encodeURIComponent(shareCardPath(slug))}`
 }
 
+/**
+ * The preview page for an invite. Its path carries the token because that is
+ * what the reader needs, and the page's metadata deliberately does not.
+ */
+export function invitePageUrl(projectUrl: string, token: string): string {
+  return `${projectUrl.replace(/\/+$/, '')}/functions/v1/song-page/invite/${encodeURIComponent(token)}`
+}
+
+export interface PreviewInvite {
+  title?: unknown
+  artist?: unknown
+}
+
+/**
+ * A pasted invite names the song, never its lyrics: the page is a door, and the
+ * token that opens it is a capability the chat client does not need to quote.
+ */
+export function describeInvite(invite: PreviewInvite, max = 180): string {
+  const title = text(invite.title) || 'Untitled song'
+  const artist = text(invite.artist)
+  const named = artist ? `${title} by ${artist}` : title
+  return clip(`${named} — an invitation to write on Flowstate.`, max)
+}
+
 /** Everything interpolated into the function's HTML goes through here. */
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')
