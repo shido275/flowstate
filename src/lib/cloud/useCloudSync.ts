@@ -37,9 +37,15 @@ import {
 import {
   acceptInvite as acceptInviteRow,
   createInvite as createInviteRow,
+  listInvites,
   listMembers,
+  publishSong,
+  publishedSlug,
   removeMember as removeMemberRow,
+  revokeInvite as revokeInviteRow,
+  unpublishSong,
   type ShareRole,
+  type SongInvite,
   type SongMember,
 } from './sharing'
 
@@ -51,6 +57,12 @@ export interface CloudSharing {
   accept: (token: string) => Promise<{ songId: string; title: string } | null>
   members: (songId: string) => Promise<SongMember[]>
   remove: (songId: string, userId: string) => Promise<boolean>
+  /** Publish a song read-only to anyone with the link; returns the slug. */
+  publish: (songId: string) => Promise<string>
+  unpublish: (songId: string) => Promise<boolean>
+  slug: (songId: string) => Promise<string | null>
+  invites: (songId: string) => Promise<SongInvite[]>
+  revokeInvite: (token: string) => Promise<boolean>
 }
 
 export interface CloudControl {
@@ -487,6 +499,11 @@ export function useCloudSync(
       },
       members: async (songId) => listMembers(await requireClient(), songId),
       remove: async (songId, memberId) => removeMemberRow(await requireClient(), songId, memberId),
+      publish: async (songId) => publishSong(await requireClient(), songId),
+      unpublish: async (songId) => unpublishSong(await requireClient(), songId),
+      slug: async (songId) => publishedSlug(await requireClient(), songId),
+      invites: async (songId) => listInvites(await requireClient(), songId),
+      revokeInvite: async (token) => revokeInviteRow(await requireClient(), token),
     }),
     [requireClient],
   )

@@ -1931,3 +1931,95 @@ button.beat-bar.is-empty:hover { color: var(--ink); border-color: var(--accent);
 .sync-working { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
 .spin { animation: flowstate-spin 1s linear infinite; }
 @keyframes flowstate-spin { to { transform: rotate(360deg); } }
+
+/* ------------------------------- public page ------------------------------ */
+/* A published song is read without the editor around it, so this page owns the
+   whole viewport: no dock, no sheet, just the lyrics at reading width. */
+.public-page {
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  padding: clamp(40px, 9vh, 88px) 24px 96px;
+  display: flex;
+  justify-content: center;
+}
+.public-inner {
+  width: min(640px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+}
+.public-head {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 26px;
+}
+.public-title {
+  font-family: var(--serif);
+  font-size: clamp(32px, 6vw, 46px);
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.public-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.public-sections { display: flex; flex-direction: column; gap: 30px; }
+.public-section { display: flex; flex-direction: column; gap: 10px; }
+.public-kind {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.public-lines { display: flex; flex-direction: column; gap: 3px; }
+.public-line {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.public-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.public-foot > span { max-width: 44ch; }
+.public-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.public-note {
+  margin: 0;
+  max-width: 48ch;
+  color: var(--ink-soft);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+/* ----------------------------- share sheet blocks ------------------------- */
+.share-block { display: flex; flex-direction: column; gap: 10px; }
+.share-block .primary-btn, .share-block .ghost-btn { align-self: flex-start; }
+.share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.share-actions .link-btn { display: inline-flex; align-items: center; gap: 5px; }
+
+@media (max-width: 560px) {
+  .public-page { padding: 36px 18px 72px; }
+  .public-line { font-size: 17px; }
+  .public-foot { flex-direction: column; align-items: flex-start; }
+}

@@ -8,6 +8,14 @@ export interface SongMember {
   role: 'owner' | ShareRole
 }
 
+export interface SongInvite {
+  token: string
+  role: ShareRole
+  createdAt: string
+  /** Null for links made since phase 5: they last until revoked. */
+  expiresAt: string | null
+}
+
 function rows<T>(data: unknown): T[] {
   if (Array.isArray(data)) return data as T[]
   return data ? [data as T] : []
@@ -19,6 +27,90 @@ export function inviteUrl(token: string): string {
   url.hash = ''
   url.search = `?invite=${encodeURIComponent(token)}`
   return url.toString()
+}
+
+/** A read-only page anyone can open, no account and no session. */
+export function publicUrl(slug: string): string {
+  const url = new URL(window.location.href)
+  url.search = ''
+  url.hash = `/s/${encodeURIComponent(slug)}`
+  return url.toString()
+}
+
+export async function publishSong(client: SupabaseClient, songId: string): Promise<string> {
+  const { data, error } = await client.rpc('publish_song', { p_song: songId })
+  if (error) throw error
+  if (typeof data !== 'string' || !data) throw new Error('The public link could not be created.')
+  return data
+}
+
+export async function unpublishSong(client: SupabaseClient, songId: string): Promise<boolean> {
+  const { data, error } = await client.rpc('unpublish_song', { p_song: songId })
+  if (error) throw error
+  return Boolean(data)
+}
+
+/** The song's public slug, or null when it is not published. */
+export async function publishedSlug(
+  client: SupabaseClient,
+  songId: string,
+): Promise<string | null> {
+  const { data, error } = await client
+    .from('song_publications')
+    .select('slug')
+    .eq('song_id', songId)
+    .maybeSingle()
+  if (error) throw error
+  const row = data as { slug?: string } | null
+  return row?.slug ?? null
+}
+
+export async function listInvites(
+  client: SupabaseClient,
+  songId: string,
+): Promise<SongInvite[]> {
+  const { data, error } = await client.rpc('list_song_invites', { p_song: songId })
+  if (error) throw error
+  return rows<{ token: string; role: ShareRole; created_at: string; expires_at: string | null }>(
+    data,
+  ).map((row) => ({
+    token: row.token,
+    role: row.role,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  }))
+}
+
+export async function revokeInvite(client: SupabaseClient, token: string): Promise<boolean> {
+  const { data, error } = await client.rpc('revoke_song_invite', { p_token: token })
+  if (error) throw error
+  return Boolean(data)
+}
+
+/**
+ * Hand the link to the OS share sheet where there is one (the Android build, a
+ * phone browser), and fall back to the clipboard. A cancelled sheet is not a
+ * failure, so it is reported apart from one.
+ */
+export async function shareOrCopy(
+  url: string,
+  title: string,
+): Promise<'shared' | 'copied' | 'cancelled' | 'failed'> {
+  const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> }
+  if (typeof nav.share === 'function') {
+    try {
+      await nav.share({ title, url })
+      return 'shared'
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return 'cancelled'
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url)
+    return 'copied'
+  } catch {
+    return 'failed'
+  }
 }
 
 export async function createInvite(

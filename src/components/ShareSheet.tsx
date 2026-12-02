@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Check, Copy, Link2, UserMinus, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, Globe, Link2, Share2, UserMinus, X } from 'lucide-react'
 import type { Song } from '../types'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
-import { inviteUrl, type ShareRole, type SongMember } from '../lib/cloud/sharing'
+import {
+  inviteUrl,
+  publicUrl,
+  shareOrCopy,
+  type ShareRole,
+  type SongInvite,
+  type SongMember,
+} from '../lib/cloud/sharing'
 import { IconButton, Segmented, Sheet } from './ui'
 
 interface Props {
@@ -19,13 +26,29 @@ const ROLE_LABEL: Record<SongMember['role'], string> = {
   viewer: 'Viewer',
 }
 
+const INVITE_ROLE_LABEL: Record<ShareRole, string> = {
+  editor: 'Can edit',
+  viewer: 'Read only',
+}
+
+function when(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return 'recently'
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
 export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Props) {
   const [role, setRole] = useState<ShareRole>('editor')
   const [link, setLink] = useState<string | null>(null)
+  const [slug, setSlug] = useState<string | null>(null)
   const [members, setMembers] = useState<SongMember[]>([])
+  const [invites, setInvites] = useState<SongInvite[]>([])
   const [busy, setBusy] = useState(false)
+  const [publishing, setPublishing] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [publicCopied, setPublicCopied] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [publicNote, setPublicNote] = useState<string | null>(null)
 
   const signedIn = cloud.stage === 'signed-in' && !cloud.otherAccount
 
@@ -33,7 +56,9 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     if (!open) return
     setLink(null)
     setCopied(false)
+    setPublicCopied(false)
     setNote(null)
+    setPublicNote(null)
     if (!signedIn) return
     let alive = true
     void cloud.sharing
@@ -43,6 +68,22 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       })
       .catch((err: unknown) => {
         if (alive) setNote(err instanceof Error ? err.message : 'Could not read who has access.')
+      })
+    void cloud.sharing
+      .slug(song.id)
+      .then((value) => {
+        if (alive) setSlug(value)
+      })
+      .catch(() => {
+        // The sheet still works; publishing reports its own error.
+      })
+    void cloud.sharing
+      .invites(song.id)
+      .then((list) => {
+        if (alive) setInvites(list)
+      })
+      .catch(() => {
+        // Older projects without phase 5 simply show no links.
       })
     return () => {
       alive = false
@@ -57,6 +98,10 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       const token = await cloud.sharing.createInvite(song.id, role)
       const url = inviteUrl(token)
       setLink(url)
+      setInvites((list) => [
+        { token, role, createdAt: new Date().toISOString(), expiresAt: null },
+        ...list,
+      ])
       try {
         await navigator.clipboard.writeText(url)
         setCopied(true)
@@ -81,6 +126,63 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     }
   }
 
+  const publish = async () => {
+    if (publishing) return
+    setPublishing(true)
+    setPublicNote(null)
+    try {
+      const value = await cloud.sharing.publish(song.id)
+      setSlug(value)
+      onNotify('Public link created')
+    } catch (err) {
+      setPublicNote(err instanceof Error ? err.message : 'The public link could not be created.')
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  const unpublish = async () => {
+    if (publishing) return
+    setPublishing(true)
+    setPublicNote(null)
+    try {
+      const done = await cloud.sharing.unpublish(song.id)
+      if (!done) {
+        setPublicNote('Only the song’s owner can take its public page down.')
+        return
+      }
+      setSlug(null)
+      setPublicCopied(false)
+      onNotify('Public page taken down')
+    } catch (err) {
+      setPublicNote(err instanceof Error ? err.message : 'The page could not be taken down.')
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  const copyPublic = async () => {
+    if (!slug) return
+    try {
+      await navigator.clipboard.writeText(publicUrl(slug))
+      setPublicCopied(true)
+      onNotify('Public link copied')
+    } catch {
+      onNotify('Select the link and copy it by hand')
+    }
+  }
+
+  const sharePublic = async () => {
+    if (!slug) return
+    const result = await shareOrCopy(publicUrl(slug), song.title || 'Untitled song')
+    if (result === 'copied') {
+      setPublicCopied(true)
+      onNotify('Public link copied')
+    } else if (result === 'failed') {
+      onNotify('Sharing is not available here — copy the link instead')
+    }
+  }
+
   const remove = async (member: SongMember) => {
     try {
       const done = await cloud.sharing.remove(song.id, member.userId)
@@ -95,12 +197,26 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     }
   }
 
+  const revoke = async (invite: SongInvite) => {
+    try {
+      const done = await cloud.sharing.revokeInvite(invite.token)
+      if (!done) {
+        setNote('Only the song’s owner can revoke a link.')
+        return
+      }
+      setInvites((list) => list.filter((item) => item.token !== invite.token))
+      onNotify('Link revoked')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Could not revoke that link.')
+    }
+  }
+
   return (
     <Sheet open={open} onClose={onClose} className="dialog-sm" label="Share this song">
       <div className="dialog">
         <div className="dialog-heading">
           <div>
-            <span className="eyebrow">Collaborate</span>
+            <span className="eyebrow">Share</span>
             <h2>Share “{song.title || 'Untitled song'}”</h2>
           </div>
           <IconButton onClick={onClose} aria-label="Close">
@@ -126,8 +242,68 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
           </>
         ) : (
           <>
-            <div className="field">
-              <span className="field-label">New link lets someone</span>
+            <div className="share-block">
+              <span className="field-label">Public page</span>
+              {slug ? (
+                <>
+                  <div className="share-link">
+                    <input
+                      className="text-input"
+                      readOnly
+                      value={publicUrl(slug)}
+                      aria-label="Public link"
+                      onFocus={(event) => event.target.select()}
+                    />
+                    <button className="ghost-btn sm" onClick={() => void copyPublic()}>
+                      {publicCopied ? <Check size={14} /> : <Copy size={14} />}{' '}
+                      {publicCopied ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <div className="share-actions">
+                    <a
+                      className="link-btn"
+                      href={publicUrl(slug)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={13} /> Open page
+                    </a>
+                    <button className="ghost-btn sm" onClick={() => void sharePublic()}>
+                      <Share2 size={13} /> Share…
+                    </button>
+                    <button
+                      className="ghost-btn sm danger"
+                      onClick={() => void unpublish()}
+                      disabled={publishing}
+                    >
+                      {publishing ? 'Taking down…' : 'Take it down'}
+                    </button>
+                  </div>
+                  <p className="auth-note">
+                    Anyone with this link reads the lyrics — no account, no editing. Taking it down
+                    retires the link for good.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="auth-note">
+                    A read-only page with the title, structure and lyrics. No account needed; voice
+                    takes and the beat stay out of it.
+                  </p>
+                  <button
+                    className="primary-btn"
+                    onClick={() => void publish()}
+                    disabled={publishing}
+                  >
+                    <Globe size={15} /> {publishing ? 'Publishing…' : 'Publish a public link'}
+                  </button>
+                </>
+              )}
+              {publicNote && <p className="auth-note is-error">{publicNote}</p>}
+            </div>
+
+            <div className="share-block">
+              <span className="field-label">Writer invite</span>
               <Segmented
                 value={role}
                 onChange={setRole}
@@ -137,32 +313,49 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                 ]}
                 ariaLabel="Invite role"
               />
+              <button className="ghost-btn" onClick={() => void createLink()} disabled={busy}>
+                <Link2 size={15} /> {busy ? 'Creating…' : 'Create an invite link'}
+              </button>
+              {link && (
+                <div className="share-link">
+                  <input
+                    className="text-input"
+                    readOnly
+                    value={link}
+                    aria-label="Invite link"
+                    onFocus={(event) => event.target.select()}
+                  />
+                  <button className="ghost-btn sm" onClick={() => void copy()}>
+                    {copied ? <Check size={14} /> : <Copy size={14} />}{' '}
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              )}
+              <p className="auth-note">
+                These links don’t expire. Anyone with one joins the song under that role after
+                signing in — revoke a link here to stop new people joining.
+              </p>
             </div>
-            <button className="primary-btn" onClick={() => void createLink()} disabled={busy}>
-              <Link2 size={15} /> {busy ? 'Creating…' : 'Create an invite link'}
-            </button>
+            {note && <p className="auth-note is-error">{note}</p>}
 
-            {link && (
-              <div className="share-link">
-                <input
-                  className="text-input"
-                  readOnly
-                  value={link}
-                  aria-label="Invite link"
-                  onFocus={(event) => event.target.select()}
-                />
-                <button className="ghost-btn sm" onClick={() => void copy()}>
-                  {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
-                </button>
+            {invites.length > 0 && (
+              <div className="share-members">
+                <span className="field-label">Links you’ve made</span>
+                {invites.map((invite) => (
+                  <div className="member-row" key={invite.token}>
+                    <span className="member-email">{INVITE_ROLE_LABEL[invite.role]}</span>
+                    <span className="member-role">{when(invite.createdAt)}</span>
+                    <button
+                      className="ghost-btn sm danger"
+                      onClick={() => void revoke(invite)}
+                      aria-label={`Revoke ${INVITE_ROLE_LABEL[invite.role]} link`}
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
-            {link && (
-              <p className="auth-note">
-                The link works for fourteen days and needs the other person to sign in. Anyone with
-                it can join, so send it somewhere private.
-              </p>
-            )}
-            {note && <p className="auth-note is-error">{note}</p>}
 
             <div className="share-members">
               <span className="field-label">Who has access</span>
@@ -190,8 +383,7 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
               )}
             </div>
             <p className="auth-note">
-              Lyrics sync between everyone on the song. Voice takes stay on the device that recorded
-              them.
+              Lyrics sync between everyone on the song. Voice takes stay with the people on it.
             </p>
           </>
         )}
