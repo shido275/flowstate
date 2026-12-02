@@ -53,6 +53,24 @@ export function describeSong(song: PreviewSong, max = 180): string {
   return clip(description, max)
 }
 
+/* ----------------------------- preview card ------------------------------ */
+
+/**
+ * A published song's card lives at `<slug>.png` in this public bucket. The name
+ * is the whole path because the Edge Function only ever learns the slug: the
+ * uploader writes here and the page reads the same address back.
+ */
+export const SHARE_CARD_BUCKET = 'share'
+
+export function shareCardPath(slug: string): string {
+  return `${slug}.png`
+}
+
+/** The public Storage address of a song's card, for an `og:image` tag. */
+export function shareCardUrl(projectUrl: string, slug: string): string {
+  return `${projectUrl.replace(/\/+$/, '')}/storage/v1/object/public/${SHARE_CARD_BUCKET}/${encodeURIComponent(shareCardPath(slug))}`
+}
+
 /** Everything interpolated into the function's HTML goes through here. */
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')

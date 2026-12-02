@@ -134,6 +134,13 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       const value = await cloud.sharing.publish(song.id)
       setSlug(value)
       onNotify('Public link created')
+      try {
+        await cloud.sharing.card(value, song)
+      } catch {
+        // The page is already live; a missing card only means a paste falls back
+        // to the site's own preview instead of this song's.
+        setPublicNote('The link is live, but this device could not draw its preview card.')
+      }
     } catch (err) {
       setPublicNote(err instanceof Error ? err.message : 'The public link could not be created.')
     } finally {
@@ -146,6 +153,17 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
     setPublishing(true)
     setPublicNote(null)
     try {
+      // The bucket checks the publication row to prove this account may delete
+      // the card, so the card goes first — a card left behind would keep the
+      // lyrics readable from a link that no longer opens.
+      let cardGone = true
+      if (slug) {
+        try {
+          await cloud.sharing.removeCard(slug)
+        } catch {
+          cardGone = false
+        }
+      }
       const done = await cloud.sharing.unpublish(song.id)
       if (!done) {
         setPublicNote('Only someone who can edit this song can take its public page down.')
@@ -154,6 +172,9 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
       setSlug(null)
       setPublicCopied(false)
       onNotify('Public page taken down')
+      if (!cardGone) {
+        setPublicNote('The page is down, but its preview card could not be removed from the account.')
+      }
     } catch (err) {
       setPublicNote(err instanceof Error ? err.message : 'The page could not be taken down.')
     } finally {
@@ -281,8 +302,8 @@ export default function ShareSheet({ open, song, cloud, onClose, onNotify }: Pro
                   </div>
                   <p className="auth-note">
                     Anyone with this link reads the lyrics — no account, no editing — and a paste
-                    shows the song’s title and a card. Anyone who can edit the song can publish it or
-                    take it down, and taking it down retires the link for good.
+                    shows the song’s title and its own card. Anyone who can edit the song can publish
+                    it or take it down, and taking it down retires the link for good.
                   </p>
                 </>
               ) : (

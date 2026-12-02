@@ -6,7 +6,9 @@
  * function answers a real path instead: `/functions/v1/song-page/<slug>` (or
  * `?s=<slug>`) reads the whitelisted fields through `public_song` and returns a
  * small HTML document whose Open Graph tags name the song and quote its first
- * lines. A browser is then handed to the app's reader at `#/s/<slug>`; a chat
+ * lines. The image is the song's own card when the publisher's device drew one
+ * (`share/<slug>.png` in a public bucket) and the site-wide `og.png` when it did
+ * not. A browser is then handed to the app's reader at `#/s/<slug>`; a chat
  * client only ever reads the tags.
  *
  * Deploy it public so crawlers can reach it:
@@ -14,7 +16,7 @@
  *   supabase functions deploy song-page --no-verify-jwt
  *   supabase secrets set APP_ORIGIN=https://<user>.github.io/<repo>/
  */
-import { describeSong, escapeHtml } from '../_shared/publicMeta.ts'
+import { describeSong, escapeHtml, shareCardUrl } from '../_shared/publicMeta.ts'
 
 const APP_ORIGIN = (Deno.env.get('APP_ORIGIN') ?? 'https://shido275.github.io/flowstate/').replace(
   /\/?$/,
@@ -27,6 +29,18 @@ const HTML = 'text/html; charset=utf-8'
 // Short enough that taking a page down is felt, long enough that a busy chat
 // does not hit the database for every render.
 const CACHE = 'public, max-age=300, stale-while-revalidate=600'
+
+interface PreviewImage {
+  url: string
+  width: number
+  height: number
+}
+
+const FALLBACK_IMAGE: PreviewImage = {
+  url: `${APP_ORIGIN}og.png`,
+  width: 1200,
+  height: 630,
+}
 
 interface PublishedSong {
   title?: string | null
@@ -46,11 +60,12 @@ function layout(options: {
   title: string
   description: string
   canonical: string
-  image: string
+  image: PreviewImage
+  imageAlt: string
   body: string
   refresh?: string | null
 }): string {
-  const { title, description, canonical, image, body, refresh } = options
+  const { title, description, canonical, image, imageAlt, body, refresh } = options
   const redirect = refresh
     ? `<script>location.replace(${JSON.stringify(refresh).replace(/</g, '\\u003c')})</script>`
     : ''
@@ -68,15 +83,15 @@ function layout(options: {
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:url" content="${escapeHtml(canonical)}">
-<meta property="og:image" content="${escapeHtml(image)}">
+<meta property="og:image" content="${escapeHtml(image.url)}">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Flowstate — lyrics worth sharing">
+<meta property="og:image:width" content="${image.width}">
+<meta property="og:image:height" content="${image.height}">
+<meta property="og:image:alt" content="${escapeHtml(imageAlt)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escapeHtml(title)}">
 <meta name="twitter:description" content="${escapeHtml(description)}">
-<meta name="twitter:image" content="${escapeHtml(image)}">
+<meta name="twitter:image" content="${escapeHtml(image.url)}">
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 32px 20px;
@@ -120,13 +135,32 @@ async function publishedSong(slug: string): Promise<PublishedSong | null> {
   return body && typeof body === 'object' ? (body as PublishedSong) : null
 }
 
-function notFound(canonical: string, image: string): Response {
+/**
+ * The song's own card if the uploader's device managed to draw one. A HEAD is one
+ * cheap request against a public object, and the page's own cache is what keeps
+ * it from happening on every render; a card nobody can read is no card at all,
+ * so anything but a 200 falls back.
+ */
+async function previewImage(slug: string): Promise<PreviewImage> {
+  if (!SUPABASE_URL) return FALLBACK_IMAGE
+  const url = shareCardUrl(SUPABASE_URL, slug)
+  try {
+    const head = await fetch(url, { method: 'HEAD' })
+    if (head.ok) return { url, width: 1080, height: 1080 }
+  } catch {
+    // A connection problem is not a missing card, but there is nothing to show.
+  }
+  return FALLBACK_IMAGE
+}
+
+function notFound(canonical: string): Response {
   return new Response(
     layout({
       title: 'This page isn’t available — Flowstate',
       description: 'The link may have been taken down, or it never existed.',
       canonical,
-      image,
+      image: FALLBACK_IMAGE,
+      imageAlt: 'Flowstate — lyrics worth sharing',
       body: `<h1>This page isn’t available</h1>
 <p>The link may have been taken down, or it never existed. Ask the writer for a new one.</p>
 <p><a href="${APP_ORIGIN}">Open Flowstate</a></p>`,
@@ -137,7 +171,6 @@ function notFound(canonical: string, image: string): Response {
 
 Deno.serve(async (request) => {
   const url = new URL(request.url)
-  const image = `${APP_ORIGIN}og.png`
   const fromPath = url.pathname.match(/song-page\/([^/]+)\/?$/)
   const raw = fromPath ? fromPath[1] : (url.searchParams.get('s') ?? '')
   let slug = ''
@@ -148,7 +181,7 @@ Deno.serve(async (request) => {
     slug = ''
   }
 
-  if (!slug) return notFound(url.origin + url.pathname, image)
+  if (!slug) return notFound(url.origin + url.pathname)
 
   let song: PublishedSong | null = null
   try {
@@ -161,10 +194,11 @@ Deno.serve(async (request) => {
       headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
     })
   }
-  if (!song) return notFound(url.href, image)
+  if (!song) return notFound(url.href)
 
   const title = (song.title ?? '').trim() || 'Untitled song'
   const description = describeSong(song)
+  const image = await previewImage(slug)
   const body = `<h1>${escapeHtml(title)}</h1>
 <p>${escapeHtml(description)}</p>
 <p><a href="${escapeHtml(readerUrl(slug))}">Open the lyrics in Flowstate</a></p>`
@@ -175,6 +209,7 @@ Deno.serve(async (request) => {
       description,
       canonical: url.href,
       image,
+      imageAlt: `${title} — lyrics on Flowstate`,
       body,
       refresh: readerUrl(slug),
     }),

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { describeSong, escapeHtml, firstLines } from '../../../supabase/functions/_shared/publicMeta'
+import {
+  describeSong,
+  escapeHtml,
+  firstLines,
+  shareCardPath,
+  shareCardUrl,
+} from '../../../supabase/functions/_shared/publicMeta'
 import { songPageUrl } from './sharing'
 
 const song = {
@@ -63,6 +69,27 @@ describe('public share address', () => {
   it('encodes a slug rather than trusting it', () => {
     expect(songPageUrl('https://x.test', 'a b/c')).toBe(
       'https://x.test/functions/v1/song-page/a%20b%2Fc',
+    )
+  })
+})
+
+describe('per-song preview card', () => {
+  it('names the card after the slug', () => {
+    expect(shareCardPath('a1b2c3d4e5f60718')).toBe('a1b2c3d4e5f60718.png')
+  })
+
+  it('builds the public storage address from the project origin', () => {
+    expect(shareCardUrl('https://abcd.supabase.co', 'a1b2c3')).toBe(
+      'https://abcd.supabase.co/storage/v1/object/public/share/a1b2c3.png',
+    )
+    expect(shareCardUrl('https://abcd.supabase.co/', 'a1b2c3')).toBe(
+      'https://abcd.supabase.co/storage/v1/object/public/share/a1b2c3.png',
+    )
+  })
+
+  it('encodes the slug rather than trusting it', () => {
+    expect(shareCardUrl('https://x.test', 'a b/c')).toBe(
+      'https://x.test/storage/v1/object/public/share/a%20b%2Fc.png',
     )
   })
 })

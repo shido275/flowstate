@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { DEFAULT_COVER_TYPE, type AppState } from '../../types'
+import { DEFAULT_COVER_TYPE, type AppState, type Song } from '../../types'
 import {
   beginTakeUpload,
   clearTakeUploadFailure,
@@ -19,6 +19,7 @@ import {
   takeUploaded,
 } from '../storage'
 import { downloadCover, listCoverPaths, removeCovers, uploadCover } from './covers'
+import { removeShareCard, uploadShareCard } from './shareCard'
 import {
   downloadTakeAudio,
   listTakePaths,
@@ -63,6 +64,10 @@ export interface CloudSharing {
   slug: (songId: string) => Promise<string | null>
   invites: (songId: string) => Promise<SongInvite[]>
   revokeInvite: (token: string) => Promise<boolean>
+  /** Draw this song's own preview card and send it for a published slug. */
+  card: (slug: string, song: Song) => Promise<void>
+  /** Delete that card. Run before unpublishing, while the link still exists. */
+  removeCard: (slug: string) => Promise<void>
 }
 
 export interface CloudControl {
@@ -504,6 +509,12 @@ export function useCloudSync(
       slug: async (songId) => publishedSlug(await requireClient(), songId),
       invites: async (songId) => listInvites(await requireClient(), songId),
       revokeInvite: async (token) => revokeInviteRow(await requireClient(), token),
+      card: async (slug, song) => {
+        await uploadShareCard(await requireClient(), slug, song)
+      },
+      removeCard: async (slug) => {
+        await removeShareCard(await requireClient(), slug)
+      },
     }),
     [requireClient],
   )
