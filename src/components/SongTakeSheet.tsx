@@ -12,25 +12,31 @@ import {
 import { beatAddress } from '../lib/beatSources'
 import {
   TAKE_UPLOADS_EVENT,
+  clearTakeUploadFailure,
   deleteTakeBlob,
   deviceId,
   getTakeBlob,
   putTakeBlob,
+  takeUploadFailure,
+  takeUploading,
+  type TakeUploadFailure,
 } from '../lib/storage'
 import { beatSource, warmBeat } from '../lib/beatAudio'
 import { fetchTakeAudio, takeInAccount } from '../lib/cloud/takeAudio'
+import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { IconButton, Sheet, Switch } from './ui'
 
 interface Props {
   open: boolean
   song: Song
   settings: Settings
+  cloud: CloudControl
   onClose: () => void
   onUpdateSong: (song: Song) => void
   onNotify: (message: string) => void
 }
 
-export default function SongTakeSheet({ open, song, settings, onClose, onUpdateSong, onNotify }: Props) {
+export default function SongTakeSheet({ open, song, settings, cloud, onClose, onUpdateSong, onNotify }: Props) {
   const [recording, setRecording] = useState(false)
   const [countdown, setCountdown] = useState<number | null>(null)
   const [elapsed, setElapsed] = useState(0)
@@ -39,6 +45,10 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
   // the row says what that wait is.
   const [fetchingId, setFetchingId] = useState<string | null>(null)
   const [accountTakes, setAccountTakes] = useState<Set<string>>(() => new Set())
+  // Each take's upload as the sync pass is doing it: in flight, or failed with
+  // the reason the account gave, so the row can say which and offer a retry.
+  const [uploading, setUploading] = useState<Set<string>>(() => new Set())
+  const [failures, setFailures] = useState<Record<string, TakeUploadFailure>>({})
   const [useCountIn, setUseCountIn] = useState(true)
   const [withBeat, setWithBeat] = useState(true)
   const recorderRef = useRef<RecorderHandle | null>(null)
@@ -58,11 +68,20 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
     return () => window.clearInterval(timer)
   }, [recording])
 
-  // The upload marks change while this sheet is open, when a sync pass sends a
-  // take, so the list reads them again rather than keeping the first answer.
+  // Upload marks, in-flight sends and failures all change while this sheet is
+  // open, when a sync pass sends a take, so the list reads them again rather
+  // than keeping the first answer.
   useEffect(() => {
-    const refresh = () =>
+    const refresh = () => {
       setAccountTakes(new Set(song.takes.filter(takeInAccount).map((take) => take.id)))
+      setUploading(new Set(song.takes.filter((take) => takeUploading(take.id)).map((take) => take.id)))
+      const failed: Record<string, TakeUploadFailure> = {}
+      for (const take of song.takes) {
+        const failure = takeUploadFailure(take.id)
+        if (failure?.parked) failed[take.id] = failure
+      }
+      setFailures(failed)
+    }
     refresh()
     window.addEventListener(TAKE_UPLOADS_EVENT, refresh)
     return () => window.removeEventListener(TAKE_UPLOADS_EVENT, refresh)
@@ -279,7 +298,21 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
   const removeTake = async (take: Take) => {
     if (playingId === take.id) stopPlayback()
     await deleteTakeBlob(take.id).catch(() => undefined)
+    clearTakeUploadFailure(take.id)
     onUpdateSong({ ...song, takes: song.takes.filter((t) => t.id !== take.id) })
+  }
+
+  /**
+   * A parked take is sent again on demand: the failure record is dropped so the
+   * next pass tries it, and the sync is asked for now instead of at the poll.
+   */
+  const retryUpload = (take: Take) => {
+    if (cloud.stage !== 'signed-in') {
+      onNotify('Sign in to send takes to your account')
+      return
+    }
+    onNotify('Sending that take again…')
+    void cloud.retryTakeUpload(take.id)
   }
 
   return (
@@ -345,59 +378,85 @@ export default function SongTakeSheet({ open, song, settings, onClose, onUpdateS
           <p className="word-empty">No full takes yet. A rough pass is still a useful map of the song.</p>
         ) : (
           <div className="song-take-list">
-            {song.takes.map((take) => (
-              <div className="take-row" key={take.id}>
-                <button
-                  className="take-play"
-                  onClick={() => void playTake(take)}
-                  aria-label={fetchingId === take.id ? 'Fetching take audio' : 'Play take'}
-                >
-                  {fetchingId === take.id ? (
-                    <Loader2 size={12} className="spin" />
-                  ) : playingId === take.id ? (
-                    <Square size={11} />
-                  ) : (
-                    <Play size={12} />
+            {song.takes.map((take) => {
+              // A take the account already holds is never described as a failed
+              // send, whatever a stale record says.
+              const failure = accountTakes.has(take.id) ? undefined : failures[take.id]
+              return (
+                <div className="take-entry" key={take.id}>
+                  <div className="take-row">
+                    <button
+                      className="take-play"
+                      onClick={() => void playTake(take)}
+                      aria-label={fetchingId === take.id ? 'Fetching take audio' : 'Play take'}
+                    >
+                      {fetchingId === take.id ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : playingId === take.id ? (
+                        <Square size={11} />
+                      ) : (
+                        <Play size={12} />
+                      )}
+                    </button>
+                    <input
+                      className="take-name"
+                      value={take.name}
+                      onChange={(event) =>
+                        onUpdateSong({
+                          ...song,
+                          takes: song.takes.map((item) =>
+                            item.id === take.id ? { ...item, name: event.target.value } : item,
+                          ),
+                        })
+                      }
+                      aria-label="Take name"
+                    />
+                    <span className="take-time">{Math.round(take.duration / 1000)}s</span>
+                    {fetchingId === take.id ? (
+                      <span className="take-origin is-fetching" aria-live="polite">
+                        <Loader2 size={10} className="spin" /> Fetching…
+                      </span>
+                    ) : uploading.has(take.id) ? (
+                      <span className="take-origin is-sending" aria-live="polite">
+                        <Loader2 size={10} className="spin" /> Sending…
+                      </span>
+                    ) : failure ? (
+                      <span
+                        className="take-origin is-failed"
+                        title={`Not in your account — ${failure.reason}`}
+                      >
+                        Upload failed
+                      </span>
+                    ) : accountTakes.has(take.id) ? (
+                      <span
+                        className="take-origin is-account"
+                        title="Saved to your account — plays on any device you sign in on"
+                      >
+                        In account
+                      </span>
+                    ) : (
+                      <span
+                        className="take-origin is-device"
+                        title="Only on this device — it uploads with the song once you are signed in and online"
+                      >
+                        This device
+                      </span>
+                    )}
+                    <button className="icon-mini danger" onClick={() => void removeTake(take)} aria-label="Delete take">
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                  {failure && (
+                    <p className="take-upload-note" role="status">
+                      <span>Upload failed — {failure.reason}.</span>
+                      <button className="link-btn" onClick={() => retryUpload(take)}>
+                        Retry now
+                      </button>
+                    </p>
                   )}
-                </button>
-                <input
-                  className="take-name"
-                  value={take.name}
-                  onChange={(event) =>
-                    onUpdateSong({
-                      ...song,
-                      takes: song.takes.map((item) =>
-                        item.id === take.id ? { ...item, name: event.target.value } : item,
-                      ),
-                    })
-                  }
-                  aria-label="Take name"
-                />
-                <span className="take-time">{Math.round(take.duration / 1000)}s</span>
-                {fetchingId === take.id ? (
-                  <span className="take-origin is-fetching" aria-live="polite">
-                    <Loader2 size={10} className="spin" /> Fetching…
-                  </span>
-                ) : accountTakes.has(take.id) ? (
-                  <span
-                    className="take-origin is-account"
-                    title="Saved to your account — plays on any device you sign in on"
-                  >
-                    In account
-                  </span>
-                ) : (
-                  <span
-                    className="take-origin is-device"
-                    title="Only on this device — it uploads with the song once you are signed in and online"
-                  >
-                    This device
-                  </span>
-                )}
-                <button className="icon-mini danger" onClick={() => void removeTake(take)} aria-label="Delete take">
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            ))}
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

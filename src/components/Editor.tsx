@@ -924,6 +924,7 @@ export default function Editor({
         open={songTakesOpen}
         song={song}
         settings={settings}
+        cloud={cloud}
         onClose={() => setSongTakesOpen(false)}
         onUpdateSong={onUpdateSong}
         onNotify={onNotify}

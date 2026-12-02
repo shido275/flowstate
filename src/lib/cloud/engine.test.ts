@@ -519,6 +519,9 @@ describe('take audio', () => {
     const bucket = new Map<string, Blob>()
     const marked = new Set<string>()
     const uploads: string[] = []
+    const sends: string[] = []
+    const sending = new Set<string>()
+    const failed = new Map<string, { attempts: number; parked: boolean }>()
     const takes: TakeSyncDeps = {
       read: async (id) => store.get(id) ?? null,
       write: async (id, blob) => {
@@ -534,9 +537,23 @@ describe('take audio', () => {
         for (const path of paths) bucket.delete(path)
       },
       isKnown: (id) => marked.has(id),
-      remember: (id) => marked.add(id),
+      remember: (id) => {
+        marked.add(id)
+        failed.delete(id)
+      },
+      begin: (id) => {
+        sending.add(id)
+        sends.push(id)
+      },
+      end: (id) => sending.delete(id),
+      // Mirrors the booth's record: two failures park a take until a retry.
+      fail: (id) => {
+        const attempts = (failed.get(id)?.attempts ?? 0) + 1
+        failed.set(id, { attempts, parked: attempts >= 2 })
+      },
+      blocked: (id) => failed.get(id)?.parked === true,
     }
-    return { store, bucket, marked, uploads, takes }
+    return { store, bucket, marked, uploads, sends, sending, failed, takes }
   }
 
   it('copies a local take up and does not send it again next visit', async () => {
@@ -568,6 +585,61 @@ describe('take audio', () => {
     // The song came down, but the audio waits until someone presses play.
     expect(h.getState().songs.map((s) => s.id)).toContain('shared')
     expect(store.has('take-9')).toBe(false)
+  })
+
+  it('reports each send as it happens and parks a take that keeps failing', async () => {
+    const cloud = new FakeCloud()
+    const { store, sends, failed, takes } = fakes()
+    takes.upload = async () => {
+      throw new Error('Failed to fetch')
+    }
+    store.set('take-4', new Blob(['song']))
+    const h = harness(cloud, { songs: [withTake('a', 'take-4')] }, undefined, takes)
+
+    await h.engine.sync('full')
+    expect(sends).toEqual(['take-4'])
+    expect(failed.get('take-4')).toMatchObject({ attempts: 1, parked: false })
+
+    // The backoff would normally space the tries a minute apart; retryFile is
+    // what a later poll effectively crosses, and the second failure parks it.
+    h.engine.retryFile('take-4')
+    await h.engine.sync('full')
+    expect(failed.get('take-4')).toMatchObject({ attempts: 2, parked: true })
+
+    // From here no pass touches the audio again, however many arrive.
+    h.engine.retryFile('take-4')
+    await h.engine.sync('full')
+    h.engine.retryFile('take-4')
+    await h.engine.sync('full')
+    expect(sends).toEqual(['take-4', 'take-4'])
+    expect(failed.get('take-4')?.attempts).toBe(2)
+  })
+
+  it('sends a parked take again once the booth asks for a retry', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, marked, failed, takes } = fakes()
+    let refuse = true
+    takes.upload = async (_client, doc, id, blob) => {
+      if (refuse) throw new Error('Failed to fetch')
+      bucket.set(`${doc.id}/${id}`, blob)
+    }
+    store.set('take-5', new Blob(['song']))
+    const h = harness(cloud, { songs: [withTake('a', 'take-5')] }, undefined, takes)
+
+    await h.engine.sync('full')
+    h.engine.retryFile('take-5')
+    await h.engine.sync('full')
+    expect(failed.get('take-5')?.parked).toBe(true)
+
+    // What Retry now does: forget the failure, clear the backoff, sync again.
+    refuse = false
+    failed.delete('take-5')
+    h.engine.retryFile('take-5')
+    await h.engine.sync('full')
+
+    expect(bucket.has('a/take-5')).toBe(true)
+    expect(marked.has('take-5')).toBe(true)
+    expect(failed.has('take-5')).toBe(false)
   })
 
   it('keeps the lyrics synced when the audio cannot be stored', async () => {

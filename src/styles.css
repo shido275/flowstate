@@ -1777,7 +1777,23 @@ html.kb-open .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
 }
 .take-origin.is-account { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 35%, transparent); }
 .take-origin.is-device { color: var(--faint); }
-.take-origin.is-fetching { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.take-origin.is-fetching,
+.take-origin.is-sending { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.take-origin.is-failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+
+/* A failed send is explained under its row, not squeezed into the badge. */
+.take-entry { display: flex; flex-direction: column; }
+.take-upload-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 3px 32px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--danger);
+}
+.take-upload-note .link-btn { color: var(--danger); text-decoration-color: color-mix(in srgb, var(--danger) 40%, transparent); }
 
 /* -------------------------------- beat bar -------------------------------- */
 .beat-bar {

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_COVER_TYPE, type AppState } from '../../types'
 import {
+  beginTakeUpload,
+  clearTakeUploadFailure,
+  endTakeUpload,
   forgetTakeUploads,
   getCoverBlob,
   getTakeBlob,
@@ -9,11 +12,19 @@ import {
   markTakeUploaded,
   putCoverBlob,
   putTakeBlob,
+  recordTakeUploadFailure,
   saveOwnerId,
+  takeUploadParked,
   takeUploaded,
 } from '../storage'
 import { downloadCover, listCoverPaths, removeCovers, uploadCover } from './covers'
-import { downloadTakeAudio, listTakePaths, removeTakes, uploadTakeAudio } from './takes'
+import {
+  downloadTakeAudio,
+  listTakePaths,
+  removeTakes,
+  takeUploadProblem,
+  uploadTakeAudio,
+} from './takes'
 import { cloudConfigured, loadSupabase, shouldResumeSession } from './client'
 import {
   POLL_MS,
@@ -63,6 +74,8 @@ export interface CloudControl {
   resolveAccount: (choice: 'keep' | 'clean') => void
   eraseCloudCopy: () => Promise<string | null>
   sharing: CloudSharing
+  /** Send a parked take again after the booth shows why it failed. */
+  retryTakeUpload: (takeId: string) => Promise<void>
 }
 
 function messageOf(error: unknown, fallback: string): string {
@@ -162,6 +175,15 @@ export function useCloudSync(
         remove: (supabase, paths) => removeTakes(supabase, paths),
         isKnown: (id) => takeUploaded(id),
         remember: (id) => markTakeUploaded(id),
+        // The booth watches each take's upload, so a take that keeps failing is
+        // named and then left alone until someone presses Retry.
+        begin: (id) => beginTakeUpload(id),
+        end: (id) => endTakeUpload(id),
+        fail: (id, error) => {
+          const problem = takeUploadProblem(error)
+          recordTakeUploadFailure(id, problem.reason, problem.permanent)
+        },
+        blocked: (id) => takeUploadParked(id),
       },
     })
   }
@@ -384,6 +406,17 @@ export function useCloudSync(
   }, [stage, otherAccount])
 
   /**
+   * A retry has to lift both halves of the pause: the parked record, which stops
+   * the engine asking, and the one-minute backoff, which would skip it anyway.
+   */
+  const retryTakeUpload = useCallback(async (takeId: string) => {
+    if (stageRef.current !== 'signed-in' || mismatch.current) return
+    clearTakeUploadFailure(takeId)
+    engineRef.current?.retryFile(takeId)
+    await engineRef.current?.sync('full')
+  }, [])
+
+  /**
    * Keep this device's library and attach it to the account just signed in — the
    * songs are uploaded and merged like any other first sync.
    */
@@ -474,5 +507,6 @@ export function useCloudSync(
     resolveAccount,
     eraseCloudCopy,
     sharing,
+    retryTakeUpload,
   }
 }

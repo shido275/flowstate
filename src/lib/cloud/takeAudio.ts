@@ -1,5 +1,5 @@
 import type { Take } from '../../types'
-import { deviceId, putTakeBlob, takeUploaded } from '../storage'
+import { deviceId, markTakeUploaded, putTakeBlob, takeUploaded } from '../storage'
 import { cloudConfigured, loadSupabase } from './client'
 import { downloadTakeAudio } from './takes'
 
@@ -31,6 +31,10 @@ export async function fetchTakeAudio(songId: string, takeId: string): Promise<Bl
     if (!blob) return null
     // A cache write that fails still leaves a playable blob in hand.
     await putTakeBlob(takeId, blob).catch(() => undefined)
+    // The account demonstrably holds this audio, so a local copy is not something
+    // to send back: without this mark the next sync would re-upload it, and a
+    // viewer of a shared song would see that refused as a failed send.
+    markTakeUploaded(takeId)
     return blob
   } catch {
     return null

@@ -87,6 +87,15 @@ export interface FileSyncDeps {
   isKnown?: (id: string) => boolean
   /** Records a successful upload so the next visit can skip it. */
   remember?: (id: string) => void
+  /**
+   * The upload lifecycle, so a take list can say "Sending…" while it happens and
+   * name the reason afterwards. `blocked` is asked before every attempt: a take
+   * parked after repeated failures is skipped until its retry is requested.
+   */
+  begin?: (id: string) => void
+  end?: (id: string) => void
+  fail?: (id: string, error: unknown) => void
+  blocked?: (id: string) => boolean
 }
 
 export type CoverSyncDeps = FileSyncDeps
@@ -139,6 +148,8 @@ export interface SyncEngine {
   /** Full read from the top: for rows that appeared without being newer (a shared song). */
   refresh: () => Promise<void>
   reset: () => void
+  /** Clears one file's backoff, so a retry from the UI is tried on the next pass. */
+  retryFile: (id: string) => void
   /** True once a full pass has read the cloud; a push before that could clobber it. */
   isReady: () => boolean
 }
@@ -353,10 +364,14 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
         const local = await files.read(id).catch(() => null)
 
         if (local) {
+          // A parked take is not re-sent on every pass; the booth's Retry clears
+          // the park and calls retryFile, which clears the backoff with it.
+          if (files.blocked?.(id)) continue
           if (state.known.has(key) || files.isKnown?.(id)) {
             state.known.add(key)
             continue
           }
+          files.begin?.(id)
           try {
             await files.upload(supabase, song, id, local)
             state.known.add(key)
@@ -365,6 +380,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
           } catch (error) {
             state.deferred.set(key, now() + BLOB_RETRY_MS)
             if (isMissingBucket(error)) setupMissing = true
+            files.fail?.(id, error)
+          } finally {
+            files.end?.(id)
           }
           continue
         }
@@ -574,5 +592,18 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     await sync('full')
   }
 
-  return { sync, refresh, reset, isReady: () => ready }
+  /**
+   * A failed take is both parked and inside the one-minute backoff; a manual
+   * retry has to clear the backoff too, or the next pass would skip it anyway.
+   */
+  const retryFile = (id: string) => {
+    const suffix = `/${id}`
+    for (const state of [artState, takeState]) {
+      for (const key of [...state.deferred.keys()]) {
+        if (key.endsWith(suffix)) state.deferred.delete(key)
+      }
+    }
+  }
+
+  return { sync, refresh, reset, retryFile, isReady: () => ready }
 }

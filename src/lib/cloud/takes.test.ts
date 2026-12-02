@@ -7,6 +7,7 @@ import {
   listTakePaths,
   removeTakes,
   takePath,
+  takeUploadProblem,
   uploadTakeAudio,
 } from './takes'
 
@@ -83,6 +84,42 @@ describe('take storage', () => {
     const failure = { message: 'new row violates row-level security policy', statusCode: '403' }
     const { client } = fakeClient({ upload: async () => ({ error: failure }) })
     await expect(uploadTakeAudio(client, 'song-1', 'take-2', blob)).rejects.toBe(failure)
+  })
+})
+
+describe('upload failures', () => {
+  it('names a missing bucket, which no retry can fix', () => {
+    expect(takeUploadProblem({ message: 'Bucket not found', statusCode: '404' })).toEqual({
+      reason: 'the “takes” bucket isn’t set up yet',
+      permanent: true,
+    })
+  })
+
+  it('names a file over the bucket cap, which no retry can fix', () => {
+    const problem = takeUploadProblem({ message: 'Payload too large', statusCode: '413' })
+    expect(problem.permanent).toBe(true)
+    expect(problem.reason).toContain('60 MB')
+  })
+
+  it('names a policy refusal as this account not being allowed to add takes', () => {
+    expect(takeUploadProblem({ message: 'new row violates row-level security policy' })).toEqual({
+      reason: 'this account can’t add takes to the song',
+      permanent: true,
+    })
+  })
+
+  it('treats a dropped connection as worth another try', () => {
+    expect(takeUploadProblem(new TypeError('Failed to fetch'))).toEqual({
+      reason: 'the connection dropped',
+      permanent: false,
+    })
+  })
+
+  it('passes any other message through, without calling it permanent', () => {
+    expect(takeUploadProblem({ message: 'Service unavailable' })).toEqual({
+      reason: 'Service unavailable',
+      permanent: false,
+    })
   })
 })
 

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isMissingFile } from './covers'
+import { isMissingBucket, isMissingFile } from './covers'
 
 /**
  * Private bucket created by supabase/migrations/0006_take_audio.sql. A take's
@@ -16,6 +16,54 @@ export const takePath = (songId: string, takeId: string): string => `${songId}/$
 
 /** The only shape a take in this bucket has: one folder per song, one file per take. */
 export const isTakePath = (path: string): boolean => /^[^/]+\/[^/]+$/.test(path)
+
+function messageOf(error: unknown): string {
+  if (!error || typeof error !== 'object') return typeof error === 'string' ? error : ''
+  const message = (error as { message?: unknown }).message
+  return typeof message === 'string' ? message : ''
+}
+
+function statusOf(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null
+  const code =
+    (error as { statusCode?: unknown }).statusCode ?? (error as { status?: unknown }).status
+  const status = Number(code)
+  return Number.isFinite(status) ? status : null
+}
+
+/** The bucket's file cap from the migration: a bigger take can never go up. */
+const TAKE_SIZE_LIMIT = '60 MB'
+
+export interface TakeUploadProblem {
+  /** A clause the booth can read after "Upload failed — ". */
+  reason: string
+  /** True when waiting and trying again cannot change the answer. */
+  permanent: boolean
+}
+
+/**
+ * Why an upload failed, in words a writer can act on, and whether waiting could
+ * ever help. Storage reports a missing bucket, an oversized file and a policy
+ * refusal as ordinary errors, so the reading of those lives here beside the
+ * bucket's own limits rather than in the booth.
+ */
+export function takeUploadProblem(error: unknown): TakeUploadProblem {
+  const message = messageOf(error)
+  const status = statusOf(error)
+  if (isMissingBucket(error)) {
+    return { reason: 'the “takes” bucket isn’t set up yet', permanent: true }
+  }
+  if (status === 413 || /too large|exceeded the maximum|payload too large/i.test(message)) {
+    return { reason: `it is larger than the account’s ${TAKE_SIZE_LIMIT} limit`, permanent: true }
+  }
+  if (status === 403 || /row-level security|not allowed|unauthorized/i.test(message)) {
+    return { reason: 'this account can’t add takes to the song', permanent: true }
+  }
+  if (/failed to fetch|network|load failed|timed out|timeout|aborted|offline/i.test(message)) {
+    return { reason: 'the connection dropped', permanent: false }
+  }
+  return { reason: message || 'the upload didn’t finish', permanent: false }
+}
 
 /** The blob's own type is the truth; a recorder sometimes hands over an empty one. */
 function audioType(blob: Blob): string {

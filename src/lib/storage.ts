@@ -340,23 +340,146 @@ export const takeUploaded = (id: string): boolean => readTakeUploads().has(id)
 export function markTakeUploaded(id: string): void {
   try {
     const ids = readTakeUploads()
-    if (ids.has(id)) return
-    ids.add(id)
-    localStorage.setItem(TAKE_UPLOADS, JSON.stringify([...ids]))
-    window.dispatchEvent(new Event(TAKE_UPLOADS_EVENT))
+    if (!ids.has(id)) {
+      ids.add(id)
+      localStorage.setItem(TAKE_UPLOADS, JSON.stringify([...ids]))
+    }
   } catch {
     // Private mode: the audio still syncs, it is just sent again next visit.
   }
+  // A success supersedes whatever an earlier attempt failed on.
+  clearTakeUploadFailure(id)
+  sendingTakes.delete(id)
+  announceTakeUploads()
 }
 
 /** Forgets every mark, for when the account's copy has been erased. */
 export function forgetTakeUploads(): void {
   try {
     localStorage.removeItem(TAKE_UPLOADS)
-    window.dispatchEvent(new Event(TAKE_UPLOADS_EVENT))
+    localStorage.removeItem(TAKE_FAILURES)
   } catch {
     // Nothing stored, nothing to forget.
   }
+  sendingTakes.clear()
+  announceTakeUploads()
+}
+
+/* --------------------------- take upload reporting ------------------------- */
+
+/**
+ * Why a take's audio is not in the account, kept across reloads. Without this a
+ * take the account will never accept would re-send its megabytes on every sync
+ * pass for as long as the tab stayed open.
+ */
+export interface TakeUploadFailure {
+  /** A clause the booth can read after "Upload failed — ". */
+  reason: string
+  at: number
+  /** Tries since the last success or retry; a second failure parks the take. */
+  attempts: number
+  /** True once automatic tries have stopped until someone presses Retry. */
+  parked: boolean
+}
+
+const TAKE_FAILURES = 'flowstate.takes.failed'
+/** Enough to tell a dropped connection from a take this account will never take. */
+const MAX_TAKE_UPLOAD_TRIES = 2
+
+/** Sending is only true while an upload call is in flight, so it is not stored. */
+const sendingTakes = new Set<string>()
+
+export const takeUploading = (id: string): boolean => sendingTakes.has(id)
+
+function readTakeFailures(): Record<string, TakeUploadFailure> {
+  try {
+    const stored = localStorage.getItem(TAKE_FAILURES)
+    const parsed: unknown = stored ? JSON.parse(stored) : null
+    if (!parsed || typeof parsed !== 'object') return {}
+    const records: Record<string, TakeUploadFailure> = {}
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const record = value as Partial<TakeUploadFailure>
+      if (typeof record?.reason !== 'string') continue
+      records[id] = {
+        reason: record.reason,
+        at: typeof record.at === 'number' ? record.at : 0,
+        attempts: typeof record.attempts === 'number' ? record.attempts : 1,
+        parked: record.parked === true,
+      }
+    }
+    return records
+  } catch {
+    return {}
+  }
+}
+
+function writeTakeFailures(records: Record<string, TakeUploadFailure>): void {
+  try {
+    if (Object.keys(records).length) localStorage.setItem(TAKE_FAILURES, JSON.stringify(records))
+    else localStorage.removeItem(TAKE_FAILURES)
+  } catch {
+    // Private mode: the failure is still shown for this session.
+  }
+}
+
+export const takeUploadFailure = (id: string): TakeUploadFailure | null =>
+  readTakeFailures()[id] ?? null
+
+/** True when no further attempt is made until the booth asks for one. */
+export const takeUploadParked = (id: string): boolean => takeUploadFailure(id)?.parked === true
+
+function announceTakeUploads(): void {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(TAKE_UPLOADS_EVENT))
+  } catch {
+    // No document to tell.
+  }
+}
+
+export function beginTakeUpload(id: string): void {
+  if (sendingTakes.has(id)) return
+  sendingTakes.add(id)
+  announceTakeUploads()
+}
+
+export function endTakeUpload(id: string): void {
+  if (!sendingTakes.delete(id)) return
+  announceTakeUploads()
+}
+
+/**
+ * Records one failed attempt. A refusal that waiting cannot fix (no bucket, over
+ * the size limit, not allowed) parks the take at once; a second soft failure
+ * does too, so a flaky upload costs two tries rather than one per poll.
+ */
+export function recordTakeUploadFailure(
+  id: string,
+  reason: string,
+  permanent: boolean,
+): TakeUploadFailure {
+  const previous = takeUploadFailure(id)
+  const attempts = (previous?.attempts ?? 0) + 1
+  const record: TakeUploadFailure = {
+    reason,
+    at: Date.now(),
+    attempts,
+    parked: permanent || attempts >= MAX_TAKE_UPLOAD_TRIES,
+  }
+  const records = readTakeFailures()
+  records[id] = record
+  writeTakeFailures(records)
+  sendingTakes.delete(id)
+  announceTakeUploads()
+  return record
+}
+
+/** Pressing Retry: the next pass is allowed to send this take again. */
+export function clearTakeUploadFailure(id: string): void {
+  const records = readTakeFailures()
+  if (!(id in records)) return
+  delete records[id]
+  writeTakeFailures(records)
+  announceTakeUploads()
 }
 
 /* ------------------------------- beat storage ----------------------------- */
