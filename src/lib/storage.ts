@@ -196,9 +196,24 @@ export function saveState(state: AppState): boolean {
   }
 }
 
+/** One take whose audio is cached here after being fetched from the account. */
+export interface StoredTake {
+  id: string
+  name: string
+  songTitle: string
+  bytes: number
+}
+
 export interface StorageInfo {
   /** Bytes used by Flowstate's own localStorage keys. */
   localBytes: number
+  /** Every take's audio, recorded here or fetched from the account. */
+  takeBytes: number
+  /** Takes that are only cached copies of the account's audio. */
+  downloaded: StoredTake[]
+  downloadedBytes: number
+  /** Whether the browser promised not to evict this site's storage. */
+  persisted: boolean | null
   /** Whole-origin usage reported by the browser, when it will say. */
   usage: number | null
   quota: number | null
@@ -215,6 +230,38 @@ export async function storageInfo(): Promise<StorageInfo> {
   } catch {
     localBytes = 0
   }
+
+  const [sizes, persisted] = await Promise.all([
+    takeBlobSizes().catch(() => new Map<string, number>()),
+    storagePersisted(),
+  ])
+  let takeBytes = 0
+  for (const size of sizes.values()) takeBytes += size
+
+  // Only takes fetched from the account are listed as clearable: a recording made
+  // here is this device's only copy, so Settings must never offer it as freed.
+  const downloaded: StoredTake[] = []
+  let downloadedBytes = 0
+  const marked = readDownloadedTakes()
+  if (marked.size) {
+    const meta = new Map<string, { name: string; songTitle: string }>()
+    for (const song of loadState().songs) {
+      for (const take of song.takes) meta.set(take.id, { name: take.name, songTitle: song.title })
+    }
+    for (const id of marked) {
+      const bytes = sizes.get(id)
+      if (bytes === undefined) continue
+      const take = meta.get(id)
+      downloaded.push({
+        id,
+        name: take?.name ?? 'Take',
+        songTitle: take?.songTitle ?? 'A song',
+        bytes,
+      })
+      downloadedBytes += bytes
+    }
+  }
+
   let usage: number | null = null
   let quota: number | null = null
   try {
@@ -226,7 +273,37 @@ export async function storageInfo(): Promise<StorageInfo> {
   } catch {
     // The browser declined to estimate; the local byte count still tells the story.
   }
-  return { localBytes, usage, quota }
+  return { localBytes, takeBytes, downloaded, downloadedBytes, persisted, usage, quota }
+}
+
+/**
+ * Whether the browser has promised to keep this site's storage. Only Chrome and
+ * its relatives implement it; null is the honest answer for browsers that do not
+ * say, so the app can avoid claiming a protection it does not have.
+ */
+export async function storagePersisted(): Promise<boolean | null> {
+  try {
+    const storage = navigator.storage
+    if (!storage || typeof storage.persisted !== 'function') return null
+    return await storage.persisted()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Asks the browser to exempt this site from clearing storage to reclaim space.
+ * A refusal is not an error: the takes are still here, just evictable.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (await storagePersisted()) return true
+    const storage = navigator.storage
+    if (!storage || typeof storage.persist !== 'function') return false
+    return await storage.persist()
+  } catch {
+    return false
+  }
 }
 
 export function recordWritingDay(state: AppState): AppState {
@@ -358,6 +435,9 @@ export function forgetTakeUploads(): void {
   try {
     localStorage.removeItem(TAKE_UPLOADS)
     localStorage.removeItem(TAKE_FAILURES)
+    // The account no longer holds any audio, so a cached take is the only copy
+    // left and must stop being described as something safe to clear.
+    localStorage.removeItem(TAKE_DOWNLOADS)
   } catch {
     // Nothing stored, nothing to forget.
   }
@@ -471,6 +551,103 @@ export function recordTakeUploadFailure(
   sendingTakes.delete(id)
   announceTakeUploads()
   return record
+}
+
+/* ------------------------------ take downloads ----------------------------- */
+
+/**
+ * Audio fetched from the account and cached here. The ids are recorded apart from
+ * the upload marks because clearing one of these is safe — the account still has
+ * the audio — while the same is not true of a take recorded in this browser.
+ */
+const TAKE_DOWNLOADS = 'flowstate.takes.downloaded'
+
+function readDownloadedTakes(): Set<string> {
+  try {
+    const stored = localStorage.getItem(TAKE_DOWNLOADS)
+    const ids: unknown = stored ? JSON.parse(stored) : []
+    return new Set(
+      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+export const takeDownloaded = (id: string): boolean => readDownloadedTakes().has(id)
+
+export function markTakeDownloaded(id: string): void {
+  try {
+    const ids = readDownloadedTakes()
+    if (ids.has(id)) return
+    ids.add(id)
+    localStorage.setItem(TAKE_DOWNLOADS, JSON.stringify([...ids]))
+  } catch {
+    // Private mode: the audio is still cached, it is just not offered for clearing.
+  }
+}
+
+export function forgetDownloadedTake(id: string): void {
+  try {
+    const ids = readDownloadedTakes()
+    if (!ids.delete(id)) return
+    localStorage.setItem(TAKE_DOWNLOADS, JSON.stringify([...ids]))
+  } catch {
+    // Nothing stored, nothing to forget.
+  }
+}
+
+/** Sizes of every take blob in IndexedDB, by take id. */
+async function takeBlobSizes(): Promise<Map<string, number>> {
+  const db = await openDb()
+  const sizes = new Map<string, number>()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(TAKES, 'readonly')
+    const request = tx.objectStore(TAKES).openCursor()
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) {
+        resolve()
+        return
+      }
+      const blob = cursor.value as Blob | null
+      sizes.set(String(cursor.key), blob?.size ?? 0)
+      cursor.continue()
+    }
+    request.onerror = () => reject(request.error)
+  })
+  db.close()
+  return sizes
+}
+
+/**
+ * Drops the cached copies of audio the account still holds, returning the bytes
+ * freed. A recording made here is never touched: only takes marked as downloaded
+ * are cleared, and a take that could not be removed keeps its mark.
+ */
+export async function clearDownloadedTakes(): Promise<number> {
+  const ids = [...readDownloadedTakes()]
+  if (!ids.length) return 0
+  let freed = 0
+  const kept = new Set<string>()
+  for (const id of ids) {
+    const blob = await getTakeBlob(id).catch(() => null)
+    if (!blob) continue
+    try {
+      await dropBlob(TAKES, id)
+      freed += blob.size
+    } catch {
+      kept.add(id)
+    }
+  }
+  try {
+    if (kept.size) localStorage.setItem(TAKE_DOWNLOADS, JSON.stringify([...kept]))
+    else localStorage.removeItem(TAKE_DOWNLOADS)
+  } catch {
+    // The markers are only an index; losing them costs a re-download, not audio.
+  }
+  announceTakeUploads()
+  return freed
 }
 
 /** Pressing Retry: the next pass is allowed to send this take again. */

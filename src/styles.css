@@ -1641,6 +1641,18 @@ kbd {
 .quota-bar span { display: block; height: 100%; border-radius: 999px; background: var(--teal); }
 .quota p { margin: 0; font-size: 11px; color: var(--faint); }
 .quota.is-tight .quota-bar span { background: var(--amber); }
+.download-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.download-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--ink-soft); }
+.download-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.download-list li em { flex: 0 0 auto; font-style: normal; font-size: 10.5px; color: var(--faint); }
+.quota .button-row { margin-top: 11px; margin-bottom: 0; }
 .warn-line { margin: 0 0 10px; font-size: 11.5px; color: var(--amber); line-height: 1.55; }
 
 .lexicon-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }

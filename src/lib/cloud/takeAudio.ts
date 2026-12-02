@@ -1,5 +1,11 @@
 import type { Take } from '../../types'
-import { deviceId, markTakeUploaded, putTakeBlob, takeUploaded } from '../storage'
+import {
+  deviceId,
+  markTakeDownloaded,
+  markTakeUploaded,
+  putTakeBlob,
+  takeUploaded,
+} from '../storage'
 import { cloudConfigured, loadSupabase } from './client'
 import { downloadTakeAudio } from './takes'
 
@@ -35,6 +41,9 @@ export async function fetchTakeAudio(songId: string, takeId: string): Promise<Bl
     // to send back: without this mark the next sync would re-upload it, and a
     // viewer of a shared song would see that refused as a failed send.
     markTakeUploaded(takeId)
+    // Remembering where this copy came from is what lets Settings offer it back
+    // later without ever offering a recording that exists only here.
+    markTakeDownloaded(takeId)
     return blob
   } catch {
     return null

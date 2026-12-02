@@ -3,7 +3,12 @@ import { Download, Trash2, Upload, X } from 'lucide-react'
 import type { Settings } from '../types'
 import { BEAT_OPTIONS } from '../types'
 import { PHONE_RE } from '../lib/engine'
-import { storageInfo, type StorageInfo } from '../lib/storage'
+import {
+  clearDownloadedTakes,
+  requestPersistentStorage,
+  storageInfo,
+  type StorageInfo,
+} from '../lib/storage'
 import { COWRITER_NOTE } from '../lib/wordbank'
 import { RHYME_SOURCES, RHYME_WORD_TOKEN } from '../lib/rhymeSites'
 import { BPM_MAX, BPM_MIN, IconButton, Segmented, Sheet, Switch } from './ui'
@@ -11,7 +16,19 @@ import { BPM_MAX, BPM_MIN, IconButton, Segmented, Sheet, Switch } from './ui'
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  const mb = bytes / (1024 * 1024)
+  return mb < 1024 ? `${mb.toFixed(1)} MB` : `${(mb / 1024).toFixed(1)} GB`
+}
+
+/** What the browser has promised, without promising more than it said. */
+function persistenceNote(persisted: boolean | null): string {
+  if (persisted === true) {
+    return 'This browser has agreed to keep Flowstate’s audio when space runs low.'
+  }
+  if (persisted === false) {
+    return 'The browser may clear takes and recordings to free up space — including ones that exist only on this device.'
+  }
+  return 'This browser does not say whether it protects local audio, so keep another copy of takes you cannot re-record.'
 }
 
 interface Props {
@@ -34,13 +51,17 @@ export default function SettingsSheet({
 }: Props) {
   const importRef = useRef<HTMLInputElement>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
   const [word, setWord] = useState('')
   const [phones, setPhones] = useState('')
   const [lexError, setLexError] = useState('')
   const [storage, setStorage] = useState<StorageInfo | null>(null)
 
   useEffect(() => {
-    if (!open) setConfirmDelete(false)
+    if (!open) {
+      setConfirmDelete(false)
+      setConfirmClear(false)
+    }
   }, [open])
 
   useEffect(() => {
@@ -77,8 +98,33 @@ export default function SettingsSheet({
     onUpdateLexicon(next)
   }
 
-  const localRatio = storage?.quota ? (storage.usage ?? 0) / storage.quota : 0
+  const usedRatio = storage?.quota ? (storage.usage ?? 0) / storage.quota : 0
   const tight = (storage?.localBytes ?? 0) > 4_200_000
+
+  const keepAudio = async () => {
+    const granted = await requestPersistentStorage()
+    onNotify(
+      granted
+        ? 'This browser will keep local audio when space runs low'
+        : 'The browser did not grant it — keep a copy of takes you cannot re-record',
+    )
+    setStorage(await storageInfo())
+  }
+
+  const clearDownloads = async () => {
+    if (!confirmClear) {
+      setConfirmClear(true)
+      return
+    }
+    const freed = await clearDownloadedTakes()
+    setConfirmClear(false)
+    onNotify(
+      freed > 0
+        ? `Freed ${formatBytes(freed)} — those takes come back when you press play`
+        : 'Those takes were already gone',
+    )
+    setStorage(await storageInfo())
+  }
 
   return (
     <Sheet open={open} onClose={onClose} className="settings-sheet" label="Settings">
@@ -371,25 +417,86 @@ export default function SettingsSheet({
             this browser too. A backup file is the only way to move your library, so keep one.
           </p>
           {storage && (
-            <div className={`quota ${tight ? 'is-tight' : ''}`}>
-              <div className="quota-top">
-                <span>Drafts and history</span>
-                <em>{formatBytes(storage.localBytes)} stored</em>
+            <>
+              <div className={`quota ${tight ? 'is-tight' : ''}`}>
+                <div className="quota-top">
+                  <span>Drafts and history</span>
+                  <em>{formatBytes(storage.localBytes)} stored</em>
+                </div>
+                {storage.quota ? (
+                  <>
+                    <div className="quota-bar">
+                      <span style={{ width: `${Math.min(100, usedRatio * 100)}%` }} />
+                    </div>
+                    <p>
+                      {formatBytes(storage.usage ?? 0)} of the {formatBytes(storage.quota)} this
+                      browser offers this site ({Math.round(usedRatio * 100)}%), take audio
+                      included.
+                    </p>
+                  </>
+                ) : (
+                  <p>The browser does not report a quota; local drafts stay under the usual 5 MB.</p>
+                )}
               </div>
-              {storage.quota ? (
-                <>
-                  <div className="quota-bar">
-                    <span style={{ width: `${Math.min(100, localRatio * 100)}%` }} />
-                  </div>
-                  <p>
-                    {formatBytes(storage.usage ?? 0)} of the {formatBytes(storage.quota)} this browser
-                    offers this site ({Math.round(localRatio * 100)}%).
-                  </p>
-                </>
-              ) : (
-                <p>The browser does not report a quota; local drafts stay under the usual 5 MB.</p>
-              )}
-            </div>
+
+              <div className="quota">
+                <div className="quota-top">
+                  <span>Take audio</span>
+                  <em>
+                    {storage.takeBytes
+                      ? `${formatBytes(storage.takeBytes)} in this browser`
+                      : 'Nothing kept here'}
+                  </em>
+                </div>
+                <p>
+                  Recordings and downloaded takes live in IndexedDB, not in the drafts above.
+                  Only takes fetched from your account can be cleared; they come back when you
+                  press play.
+                </p>
+                {storage.downloaded.length > 0 && (
+                  <>
+                    <ul className="download-list">
+                      {storage.downloaded.map((take) => (
+                        <li key={take.id}>
+                          <span>{take.name}</span>
+                          <em>
+                            {take.songTitle} · {formatBytes(take.bytes)}
+                          </em>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="button-row">
+                      <button
+                        className={`ghost-btn sm danger ${confirmClear ? 'is-armed' : ''}`}
+                        onClick={() => void clearDownloads()}
+                      >
+                        <Trash2 size={13} />{' '}
+                        {confirmClear
+                          ? `Clear ${formatBytes(storage.downloadedBytes)} of downloads`
+                          : `Clear ${storage.downloaded.length} downloaded take${storage.downloaded.length === 1 ? '' : 's'}`}
+                      </button>
+                      {confirmClear && (
+                        <button className="link-btn" onClick={() => setConfirmClear(false)}>
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="setting-row">
+                <div>
+                  <span>Keep local audio</span>
+                  <p>{persistenceNote(storage.persisted)}</p>
+                </div>
+                {storage.persisted === false && (
+                  <button className="ghost-btn sm" onClick={() => void keepAudio()}>
+                    Ask to keep it
+                  </button>
+                )}
+              </div>
+            </>
           )}
           {tight && (
             <p className="warn-line">

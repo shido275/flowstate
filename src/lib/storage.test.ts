@@ -1,7 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import type { Song } from '../types'
 import { newSong } from '../types'
-import { normalizeSong, parseState } from './storage'
+import {
+  forgetDownloadedTake,
+  markTakeDownloaded,
+  normalizeSong,
+  parseState,
+  takeDownloaded,
+} from './storage'
+
+/** Enough of localStorage for the marks, which never touch IndexedDB. */
+function memoryStorage(): Storage {
+  const store = new Map<string, string>()
+  return {
+    get length() {
+      return store.size
+    },
+    clear: () => store.clear(),
+    getItem: (key: string) => store.get(key) ?? null,
+    key: (index: number) => [...store.keys()][index] ?? null,
+    removeItem: (key: string) => {
+      store.delete(key)
+    },
+    setItem: (key: string, value: string) => {
+      store.set(key, value)
+    },
+  }
+}
 
 /** A song as it was saved before the field was renamed. */
 const legacySong = (extra: Record<string, unknown> = {}) => ({
@@ -55,5 +80,25 @@ describe('legacy saves', () => {
   it('keeps a cover id whose type went missing, instead of dropping the art', () => {
     const song = normalizeSong({ ...newSong({ title: 'Art' }), cover: { id: 'cover-1' } } as Song)
     expect(song.cover).toEqual({ id: 'cover-1', type: 'image/jpeg' })
+  })
+})
+
+describe('downloaded take marks', () => {
+  it('remembers a cached take as clearable, and forgets it when asked', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: memoryStorage(),
+      configurable: true,
+    })
+    try {
+      expect(takeDownloaded('take-1')).toBe(false)
+      markTakeDownloaded('take-1')
+      expect(takeDownloaded('take-1')).toBe(true)
+      // A take recorded here is never marked, so Settings will not offer it.
+      expect(takeDownloaded('take-recorded')).toBe(false)
+      forgetDownloadedTake('take-1')
+      expect(takeDownloaded('take-1')).toBe(false)
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
   })
 })

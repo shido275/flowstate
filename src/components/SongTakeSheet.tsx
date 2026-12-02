@@ -15,8 +15,10 @@ import {
   clearTakeUploadFailure,
   deleteTakeBlob,
   deviceId,
+  forgetDownloadedTake,
   getTakeBlob,
   putTakeBlob,
+  requestPersistentStorage,
   takeUploadFailure,
   takeUploading,
   type TakeUploadFailure,
@@ -222,6 +224,8 @@ export default function SongTakeSheet({ open, song, settings, cloud, onClose, on
     const id = uid()
     try {
       await putTakeBlob(id, blob)
+      // A take that lives only here is exactly what the browser would evict first.
+      void requestPersistentStorage()
       const number = song.takes.length + 1
       onUpdateSong({
         ...song,
@@ -299,6 +303,7 @@ export default function SongTakeSheet({ open, song, settings, cloud, onClose, on
     if (playingId === take.id) stopPlayback()
     await deleteTakeBlob(take.id).catch(() => undefined)
     clearTakeUploadFailure(take.id)
+    forgetDownloadedTake(take.id)
     onUpdateSong({ ...song, takes: song.takes.filter((t) => t.id !== take.id) })
   }
 

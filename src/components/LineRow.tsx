@@ -10,7 +10,13 @@ import {
 } from '../lib/engine'
 import { coWrite } from '../lib/analysis'
 import { createRecorder, type RecorderHandle } from '../lib/audio'
-import { deleteTakeBlob, deviceId, getTakeBlob, putTakeBlob } from '../lib/storage'
+import {
+  deleteTakeBlob,
+  deviceId,
+  getTakeBlob,
+  putTakeBlob,
+  requestPersistentStorage,
+} from '../lib/storage'
 import { SyllableGlyph } from './ui'
 
 export interface WordTarget {
@@ -166,6 +172,8 @@ export default function LineRow({
     const id = uid()
     try {
       await putTakeBlob(id, blob)
+      // Per-bar takes never leave this device, so this is the only copy there is.
+      void requestPersistentStorage()
       onUpdateLine({
         takes: [
           ...line.takes,

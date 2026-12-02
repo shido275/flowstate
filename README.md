@@ -69,7 +69,7 @@ A free-plan Supabase project pauses after about a week without use; sync shows a
 
 ## Privacy
 
-Everything lives in `localStorage` (lyrics, settings, versions) and IndexedDB (audio takes) in your browser. There is no analytics. Nothing is uploaded unless you sign in, and signing out leaves every song on the device.
+Everything lives in `localStorage` (lyrics, settings, versions) and IndexedDB (audio takes) in your browser. There is no analytics. Nothing is uploaded unless you sign in, and signing out leaves every song on the device. Settings counts take audio separately from drafts, lists the takes downloaded from your account so they can be cleared and fetched again, and asks the browser to keep local audio from being evicted when space runs low.
 
 With sync on, your songs, settings, folders, snippet vault, taught pronunciations, cover art and full-song audio are stored in your Supabase project. **Erase my cloud copy** in the sync sheet removes what the account holds without touching this browser. Shared songs are the one case where your lyrics are readable by a second person: an invite link adds them as editor or viewer until the owner removes them. Passwords are handled by Supabase Auth and never touch Flowstate code.
 
