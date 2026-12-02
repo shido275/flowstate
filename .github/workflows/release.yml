@@ -43,6 +43,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
       # With a code-signing certificate, electron-builder signs both the app and
       # the installer; without one the build is unchanged and Windows keeps
       # showing "Unknown publisher". The variables are exported only when the
@@ -151,6 +152,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
       - run: npx cap sync android
       # Android only accepts an upgrade over a higher-versionCode APK, so the tag's
       # version is stamped in from package.json rather than left at build.gradle's
@@ -319,6 +321,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
       # A Developer ID in MAC_CSC_LINK gets a real signature, and the notary
       # service picks it up from the Apple ID variables beside it. With no
       # certificate, ad-hoc signing is the only thing that lets Apple Silicon
@@ -402,6 +405,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
       - name: Build the AppImage and the .deb
         run: npx electron-builder --linux AppImage deb --publish never
 
@@ -464,6 +468,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
       - run: npx cap sync ios
 
       - name: Archive an unsigned IPA
@@ -555,6 +560,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
 
       # flatpak-builder installs a directory, so the app is packed the way the
       # AppImage packs it and the manifest copies that directory in.

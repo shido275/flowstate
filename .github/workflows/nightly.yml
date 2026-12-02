@@ -50,6 +50,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
       - run: npx cap sync android
 
       # A debug-signed APK is a development build, and that is exactly what Play

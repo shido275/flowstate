@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
+  inviteUrl,
   listInvites,
+  publicUrl,
   publishSong,
   publishedSongs,
   publishedStatus,
@@ -14,6 +16,38 @@ import {
 function fakeClient(parts: Record<string, unknown>): SupabaseClient {
   return parts as unknown as SupabaseClient
 }
+
+describe('share addresses', () => {
+  const here = 'https://app.test/#/song/song-1'
+
+  beforeEach(() => {
+    vi.stubGlobal('window', { location: { href: here } })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it('never infers the preview function from the cloud project alone', () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://cloud.test')
+    vi.stubEnv('VITE_SONG_PAGE_URL', '')
+    expect(publicUrl('abc123')).toBe('https://app.test/#/s/abc123')
+    expect(inviteUrl('tok')).toBe('https://app.test/?invite=tok')
+  })
+
+  it('uses the configured preview base for pages and invites', () => {
+    vi.stubEnv('VITE_SONG_PAGE_URL', 'https://pages.test/functions/v1/song-page/')
+    expect(publicUrl('abc123')).toBe('https://pages.test/functions/v1/song-page/abc123')
+    expect(inviteUrl('tok')).toBe('https://pages.test/functions/v1/song-page/invite/tok')
+  })
+
+  it('ignores a value that is not an http address', () => {
+    vi.stubEnv('VITE_SONG_PAGE_URL', 'song-page')
+    expect(publicUrl('abc123')).toBe('https://app.test/#/s/abc123')
+    expect(inviteUrl('tok')).toBe('https://app.test/?invite=tok')
+  })
+})
 
 describe('public links', () => {
   it('returns the slug the account minted', async () => {

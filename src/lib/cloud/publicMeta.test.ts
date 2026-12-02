@@ -59,17 +59,17 @@ describe('link preview text', () => {
 })
 
 describe('public share address', () => {
-  it('builds the preview page from the project origin', () => {
-    expect(songPageUrl('https://abcd.supabase.co', 'a1b2c3')).toBe(
+  it('builds the preview page under the deployed function', () => {
+    expect(songPageUrl('https://abcd.supabase.co/functions/v1/song-page', 'a1b2c3')).toBe(
       'https://abcd.supabase.co/functions/v1/song-page/a1b2c3',
     )
-    expect(songPageUrl('https://abcd.supabase.co/', 'a1b2c3')).toBe(
+    expect(songPageUrl('https://abcd.supabase.co/functions/v1/song-page/', 'a1b2c3')).toBe(
       'https://abcd.supabase.co/functions/v1/song-page/a1b2c3',
     )
   })
 
   it('encodes a slug rather than trusting it', () => {
-    expect(songPageUrl('https://x.test', 'a b/c')).toBe(
+    expect(songPageUrl('https://x.test/functions/v1/song-page', 'a b/c')).toBe(
       'https://x.test/functions/v1/song-page/a%20b%2Fc',
     )
   })
