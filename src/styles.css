@@ -1723,17 +1723,30 @@ kbd {
    same on notched devices, so anything in the top row has to clear it. Capacitor
    fills in --safe-area-inset-top on Android (where the WebView does not always
    report env()); env() covers iOS and the browser. */
-:root { --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
+:root {
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
 .home { padding-top: calc(46px + var(--safe-top)); }
 .editor-topbar { padding-top: calc(14px + var(--safe-top)); }
 /* The teleprompter and the tools sheet are full-height overlays, so their top
    rows start where the screen does: close buttons and titles need the inset too. */
 .prompter-top { padding-top: calc(22px + var(--safe-top)); }
 .tools-sheet { padding-top: var(--safe-top); }
+/* The bottom edge belongs to the home indicator and the Android gesture bar, so
+   whatever ends the screen there gives back the inset: the teleprompter's
+   control dock, and the last rows of the settings and word sheets. */
+.prompter-dock { margin-bottom: calc(20px + var(--safe-bottom)); }
+.word-body { padding-bottom: calc(28px + var(--safe-bottom)); }
+.settings-scroll { padding-bottom: calc(30px + var(--safe-bottom)); }
 @media (max-width: 820px) {
   .home { padding-top: calc(34px + var(--safe-top)); }
   .editor-topbar { padding-top: calc(10px + var(--safe-top)); }
   .prompter-top { padding-top: calc(16px + var(--safe-top)); }
+  .prompter-dock { margin-bottom: calc(10px + var(--safe-bottom)); }
+  /* A sheet that reaches the top of a short phone would put its own top edge
+     under the status bar; taking the inset off its height keeps it clear. */
+  .settings-sheet { max-height: calc(90dvh - var(--safe-top)); }
 }
 html.kb-open .dock, html.kb-open .fab, html.kb-open .conflict-bar { display: none; }
 html.kb-open .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }

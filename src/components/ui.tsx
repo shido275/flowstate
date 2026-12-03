@@ -107,6 +107,59 @@ export function Sheet({
   )
 }
 
+/**
+ * Keeps a dropdown inside the window. Menus open downwards from their button,
+ * which on a phone near the foot of the page put everything past the third item
+ * out of reach; this flips the menu above its anchor when there is no room
+ * below, and caps its height so a long list scrolls instead of running off the
+ * screen. Pass the open state and give the menu the returned ref.
+ */
+export function useMenuPlacement<T extends HTMLElement = HTMLDivElement>(open: boolean) {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    const menu = ref.current
+    if (!open || !menu) return
+
+    const reset = () => {
+      menu.style.top = ''
+      menu.style.bottom = ''
+      menu.style.maxHeight = ''
+      menu.style.overflowY = ''
+    }
+
+    const place = () => {
+      reset()
+      const anchorEl = menu.offsetParent instanceof HTMLElement ? menu.offsetParent : menu.parentElement
+      if (!anchorEl) return
+      const anchor = anchorEl.getBoundingClientRect()
+      const height = menu.offsetHeight
+      const below = window.innerHeight - 10 - anchor.top - menu.offsetTop
+      const above = anchor.top - 14
+      if (height <= below) return
+      if (height <= above) {
+        menu.style.top = 'auto'
+        menu.style.bottom = 'calc(100% + 6px)'
+        return
+      }
+      const upwards = above > below
+      if (upwards) {
+        menu.style.top = 'auto'
+        menu.style.bottom = 'calc(100% + 6px)'
+      }
+      menu.style.maxHeight = `${Math.max(140, Math.floor(upwards ? above : below))}px`
+      menu.style.overflowY = 'auto'
+    }
+
+    place()
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('resize', place)
+      reset()
+    }
+  }, [open])
+  return ref
+}
+
 export function Segmented<T extends string>({
   value,
   options,

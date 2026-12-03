@@ -8,7 +8,7 @@ import { DEFAULT_FOLDER, GENRE_LABELS, GENRE_OPTIONS, lineCount, todayKey } from
 import { formatRelative, greeting } from '../lib/storage'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
 import { publicUrl } from '../lib/cloud/sharing'
-import { BpmInput, IconButton, Sheet, WaveMark } from './ui'
+import { BpmInput, IconButton, Sheet, WaveMark, useMenuPlacement } from './ui'
 import { SongArt } from './SongArt'
 import SettingsSheet from './SettingsSheet'
 import CloudSheet from './CloudSheet'
@@ -67,6 +67,9 @@ export default function Home(props: Props) {
   const [createOpen, setCreateOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [menuId, setMenuId] = useState<string | null>(null)
+  // Only one card menu is open at a time, so one ref serves the card at the foot
+  // of the library too, where the list used to run past the bottom of the screen.
+  const cardMenuRef = useMenuPlacement<HTMLDivElement>(menuId !== null)
   const [renameId, setRenameId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [pendingPurge, setPendingPurge] = useState<string | null>(null)
@@ -500,7 +503,7 @@ export default function Home(props: Props) {
                 {menuId === song.id && (
                   <>
                     <div className="menu-backdrop" onClick={(e) => { e.stopPropagation(); setMenuId(null) }} />
-                    <div className="card-menu" onClick={(e) => e.stopPropagation()} role="menu">
+                    <div className="card-menu" ref={cardMenuRef} onClick={(e) => e.stopPropagation()} role="menu">
                       <button role="menuitem" onClick={() => openRename(song)}>Rename</button>
                       <button role="menuitem" onClick={() => { onDuplicateSong(song.id); setMenuId(null) }}>Duplicate</button>
                       {folders.filter((f) => f !== song.folder).map((f) => (

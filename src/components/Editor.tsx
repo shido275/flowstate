@@ -36,7 +36,7 @@ import BeatBar from './BeatBar'
 import { useCoverState } from './SongArt'
 import Teleprompter from './Teleprompter'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
-import { BpmInput, IconButton } from './ui'
+import { BpmInput, IconButton, useMenuPlacement } from './ui'
 
 interface Props {
   song: Song
@@ -89,6 +89,10 @@ export default function Editor({
   const [focusMode, setFocusMode] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [sectionMenu, setSectionMenu] = useState<string | null>(null)
+  // The two header menus open downwards; near the foot of the screen that used
+  // to leave everything past the third item off-screen.
+  const menuRef = useMenuPlacement<HTMLDivElement>(menuOpen)
+  const sectionMenuRef = useMenuPlacement<HTMLDivElement>(sectionMenu !== null)
   const [pendingSectionDelete, setPendingSectionDelete] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
   const [beatOpen, setBeatOpen] = useState(false)
@@ -553,7 +557,7 @@ export default function Editor({
             {menuOpen && (
               <>
                 <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
-                <div className="card-menu header-menu">
+                <div className="card-menu header-menu" ref={menuRef}>
                   <button disabled={!canUndo} onClick={() => { onUndo(); setMenuOpen(false) }}>Undo</button>
                   <button disabled={!canRedo} onClick={() => { onRedo(); setMenuOpen(false) }}>Redo</button>
                   <div className="menu-sep" role="separator" />
@@ -745,7 +749,7 @@ export default function Editor({
                       <MoreHorizontal size={15} />
                     </button>
                     {sectionMenu === section.id && (
-                      <div className="card-menu section-menu" onClick={(e) => e.stopPropagation()}>
+                      <div className="card-menu section-menu" ref={sectionMenuRef} onClick={(e) => e.stopPropagation()}>
                         <label className="menu-field">
                           Target syllables
                           <input
