@@ -437,8 +437,10 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
             continue
           }
           await files.write(id, blob)
-          // The account has this audio, so a device that arrived at it this way
-          // must not send it back up on its next visit.
+          // The account has this file, so a device that arrived at it this way
+          // must not send it back up on its next visit. Only a group that pulls
+          // gets here — art and beats today; a take stays `pull: false`, and the
+          // play-time download marks it in takeAudio.ts instead.
           files.remember?.(id)
           state.known.add(key)
           state.deferred.delete(key)
