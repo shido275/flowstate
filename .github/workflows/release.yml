@@ -215,7 +215,7 @@ jobs:
           for attempt in 1 2 3; do
             if build 2>&1 | tee "$RUNNER_TEMP/gradle-apk-$attempt.log"; then
               echo "Gradle succeeded on attempt $attempt"
-              exit 0
+              break
             fi
             if ! grep -Eqi "$transient" "$RUNNER_TEMP/gradle-apk-$attempt.log"; then
               echo "::error::Gradle failed and its log shows no transient repository error, so it is not retried"
