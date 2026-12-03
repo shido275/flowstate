@@ -408,7 +408,7 @@ export default function Home(props: Props) {
             return (
               <article
                 key={song.id}
-                className={`song-card ${isTrash ? 'is-trash' : ''}`}
+                className={`song-card ${isTrash ? 'is-trash' : ''} ${menuId === song.id ? 'is-menu-open' : ''}`}
                 onClick={() => !isTrash && onOpenSong(song.id)}
                 tabIndex={0}
                 onKeyDown={(e) => {

@@ -477,6 +477,9 @@ input[type='range']::-moz-range-thumb {
   outline: none;
 }
 .song-card.is-trash { cursor: default; opacity: 0.88; }
+/* The menu hangs out of its card, and the cards after it paint over a plain
+   card: lifting the card that owns the menu keeps every row of it visible. */
+.song-card.is-menu-open { z-index: 45; }
 .card-top { display: flex; align-items: center; gap: 15px; }
 .song-note {
   width: 54px; height: 54px; flex: 0 0 auto;
