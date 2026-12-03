@@ -10,9 +10,11 @@ import {
   type CowriteKind,
 } from '../lib/analysis'
 import {
-  analyzeWord, collectFamilies, endWord, familyColorIndex, findRhymes, lineSyllables, scanLine,
+  analyzeWord, collectFamilies, deepCandidatesReady, endWord, familyColorIndex, findRhymes,
+  lineSyllables, prepareDeepCandidates, scanLine,
 } from '../lib/engine'
 import { RHYME_GAME_WORDS, TOPICS } from '../lib/wordbank'
+import { useDictionaryEpoch } from '../lib/useDictionary'
 import {
   downloadSongJson, downloadSongLrc, downloadSongMarkdown, downloadSongPng, downloadSongTxt,
   printSong, shareSongPng, songToText,
@@ -181,7 +183,26 @@ function RhymeFinder({ song, onCopy }: { song: Song; onCopy: (t: string, l?: str
   const seeded = lastLine ? endWord(lastLine.text) : 'time'
   const [query, setQuery] = useState(seeded)
   const [submitted, setSubmitted] = useState(seeded)
-  const results = useMemo(() => findRhymes(submitted), [submitted])
+  // The finder opens on the last bar's word, which can happen before the
+  // pronunciation dictionary has landed; the epoch brings those results back.
+  const epoch = useDictionaryEpoch()
+  // The full dictionary is read in slices after the sheet is up, so opening the
+  // tool never waits on it; the list widens as soon as the pool is ready.
+  const [deepReady, setDeepReady] = useState(deepCandidatesReady())
+  useEffect(() => {
+    if (deepCandidatesReady()) {
+      setDeepReady(true)
+      return
+    }
+    let alive = true
+    void prepareDeepCandidates().then(() => {
+      if (alive) setDeepReady(deepCandidatesReady())
+    })
+    return () => {
+      alive = false
+    }
+  }, [epoch])
+  const results = useMemo(() => findRhymes(submitted, deepReady), [submitted, epoch, deepReady])
   const [kind, setKind] = useState<'perfect' | 'multi' | 'slant'>('perfect')
   const list = kind === 'perfect' ? results.perfect : kind === 'multi' ? results.multi : results.slant
 
@@ -234,7 +255,11 @@ function RhymeFinder({ song, onCopy }: { song: Song; onCopy: (t: string, l?: str
           ))}
         </div>
       ) : (
-        <p className="word-empty">No rhymes found for “{submitted}”. Every word in the pronunciation dictionary was checked — try the multisyllabic tab or a different spelling.</p>
+        <p className="word-empty">
+          {deepReady
+            ? `No rhymes found for “${submitted}”. Every word in the pronunciation dictionary was checked — try the multisyllabic tab or a different spelling.`
+            : `Reading the pronunciation dictionary — the full list of rhymes for “${submitted}” appears in a moment.`}
+        </p>
       )}
       <p className="tool-note">Tap a word to copy it. Double-click any word in the editor to drop a rhyme straight into the bar.</p>
     </div>

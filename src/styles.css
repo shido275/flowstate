@@ -1726,9 +1726,14 @@ kbd {
 :root { --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
 .home { padding-top: calc(46px + var(--safe-top)); }
 .editor-topbar { padding-top: calc(14px + var(--safe-top)); }
+/* The teleprompter and the tools sheet are full-height overlays, so their top
+   rows start where the screen does: close buttons and titles need the inset too. */
+.prompter-top { padding-top: calc(22px + var(--safe-top)); }
+.tools-sheet { padding-top: var(--safe-top); }
 @media (max-width: 820px) {
   .home { padding-top: calc(34px + var(--safe-top)); }
   .editor-topbar { padding-top: calc(10px + var(--safe-top)); }
+  .prompter-top { padding-top: calc(16px + var(--safe-top)); }
 }
 html.kb-open .dock, html.kb-open .fab, html.kb-open .conflict-bar { display: none; }
 html.kb-open .toast { bottom: calc(18px + env(safe-area-inset-bottom)); }

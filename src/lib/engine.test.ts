@@ -4,6 +4,7 @@ import {
   dictionaryReady,
   findRhymes,
   lineSyllables,
+  prepareDeepCandidates,
   scanLine,
   setUserLexicon,
   wordSyllables,
@@ -31,6 +32,16 @@ describe('pronunciation analysis', () => {
     expect(rhymes.perfect.length).toBeGreaterThan(0)
     expect(rhymes.perfect.every((entry) => analyzeWord(entry.word)?.key === 'AY M')).toBe(true)
     expect(rhymes.perfect.every((entry) => entry.syllables < 3)).toBe(true)
+  })
+
+  it('searches the whole dictionary when asked for every rhyme', async () => {
+    await prepareDeepCandidates()
+    const shallow = findRhymes('night')
+    const deep = findRhymes('night', true)
+    expect(deep.perfect.length).toBeGreaterThan(shallow.perfect.length)
+    expect(deep.perfect.every((entry) => analyzeWord(entry.word)?.key === 'AY T')).toBe(true)
+    // A common rhyme still comes before the dictionary's rare ones.
+    expect(deep.perfect[0].rank).toBeLessThan(deep.perfect[deep.perfect.length - 1].rank)
   })
 
   it('marks scansion stress and beat anchors', () => {

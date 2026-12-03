@@ -140,6 +140,7 @@ function bump(): void {
   analysisCache.clear()
   rhymeCache.clear()
   candidates = null
+  deepCandidates = null
   for (const listener of [...dictionaryListeners]) listener()
 }
 
@@ -186,7 +187,7 @@ export interface RhymeInfo {
   key2?: string
 }
 
-export function analyzeWord(raw: string): RhymeInfo | null {
+export function analyzeWord(raw: string, cache = true): RhymeInfo | null {
   const word = cleanWord(raw)
   if (!word) return null
   if (analysisCache.has(word)) return analysisCache.get(word)!
@@ -194,7 +195,7 @@ export function analyzeWord(raw: string): RhymeInfo | null {
   if (!phones) {
     // Not a real miss while the dictionary is still in flight: leave it uncached
     // so the answer can change as soon as the chunk arrives.
-    if (status === 'ready' || status === 'error') analysisCache.set(word, null)
+    if (cache && (status === 'ready' || status === 'error')) analysisCache.set(word, null)
     return null
   }
   const vowelIdxs: number[] = []
@@ -239,7 +240,7 @@ export function analyzeWord(raw: string): RhymeInfo | null {
     key,
     key2,
   }
-  analysisCache.set(word, info)
+  if (cache) analysisCache.set(word, info)
   return info
 }
 
@@ -367,36 +368,105 @@ interface Candidate extends RhymeEntry {
 }
 
 let candidates: Candidate[] | null = null
+let deepCandidates: Candidate[] | null = null
+let deepBuild: Promise<void> | null = null
+const NO_PHONES: string[] = []
 
-function getCandidates(): Candidate[] {
-  if (!pronMap) return []
-  if (candidates) return candidates
+/** A word worth offering, or null when the dictionary cannot rhyme it. */
+function candidateFor(raw: string, seen: Set<string>, rank: number): Candidate | null {
+  const w = raw.trim().toLowerCase()
+  if (!w || seen.has(w) || w.length < 2 || w.length > 14) return null
+  if (!/^[a-z][a-z'-]*$/.test(w)) return null
+  seen.add(w)
+  // Uncached, and without the phone list: a hundred thousand of these live in
+  // memory on a phone, and the matcher only ever reads the rhyme keys.
+  const info = analyzeWord(w, false)
+  if (!info) return null
+  return { word: w, syllables: info.syllables, rank, info: { ...info, phones: NO_PHONES } }
+}
+
+/** The everyday words, so a common rhyme ranks above an obscure one. */
+function buildCandidates(): Candidate[] {
   const seen = new Set<string>()
   const list: Candidate[] = []
-  const words = COMMON_RAW.split(/\r?\n/)
-  words.forEach((raw, index) => {
-    const w = raw.trim().toLowerCase()
-    if (!w || seen.has(w) || w.length < 2 || w.length > 14) return
-    if (!/^[a-z][a-z'-]*$/.test(w)) return
-    seen.add(w)
-    const info = analyzeWord(w)
-    if (!info) return
-    list.push({ word: w, syllables: info.syllables, rank: index, info })
-  })
-  candidates = list
+  for (const raw of COMMON_RAW.split(/\r?\n/)) {
+    const candidate = candidateFor(raw, seen, list.length)
+    if (candidate) list.push(candidate)
+  }
   return list
+}
+
+function getCandidates(deep: boolean): Candidate[] {
+  if (!pronMap) return []
+  if (deep && deepCandidates) return deepCandidates
+  return (candidates ??= buildCandidates())
+}
+
+export function deepCandidatesReady(): boolean {
+  return deepCandidates !== null
+}
+
+/** Words a deep build reads between yields, roughly 30ms of work. */
+const DEEP_CHUNK = 6000
+
+/**
+ * Builds the whole-dictionary pool a slice at a time, yielding to the page
+ * between slices so the rhyme sheet paints and stays usable while it runs. Call
+ * it, then ask for deep rhymes once it resolves; until then `findRhymes` answers
+ * from the common pool.
+ */
+export function prepareDeepCandidates(): Promise<void> {
+  if (deepCandidates || !pronMap) return Promise.resolve()
+  if (deepBuild) return deepBuild
+  const words: string[] = [...COMMON_RAW.split(/\r?\n/)]
+  for (const word of pronMap.keys()) words.push(word)
+  const startedAt = epoch
+  const seen = new Set<string>()
+  const list: Candidate[] = []
+  let index = 0
+
+  const run = async (): Promise<void> => {
+    while (index < words.length) {
+      const until = Math.min(words.length, index + DEEP_CHUNK)
+      for (; index < until; index++) {
+        const candidate = candidateFor(words[index], seen, list.length)
+        if (candidate) list.push(candidate)
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    }
+    // A new lexicon or a reloaded dictionary clears the pool mid-build.
+    if (startedAt === epoch) deepCandidates = list
+  }
+
+  deepBuild = run().finally(() => {
+    deepBuild = null
+  })
+  return deepBuild
 }
 
 const rhymeCache = new Map<string, RhymeResults>()
 
-export function findRhymes(word: string): RhymeResults {
+/** Slant rhymes that share only a vowel run into the thousands; the tool caps them. */
+const SLANT_LIMIT = 400
+
+/**
+ * Rhymes for a word. `deep` searches the whole pronunciation dictionary, which is
+ * how many perfect rhymes a listing site can show; it costs a few hundred
+ * milliseconds the first time, so the editor's hints leave it off.
+ */
+export function findRhymes(word: string, deep = false): RhymeResults {
   const cacheKey = cleanWord(word)
-  const cached = cacheKey ? rhymeCache.get(cacheKey) : undefined
+  if (!cacheKey) return { perfect: [], multi: [], slant: [] }
+  // Before the deep pool is built the answer comes from the common words, and it
+  // is cached apart from the deep one so the bigger list still lands later.
+  const useDeep = deep && deepCandidates !== null
+  const key = useDeep ? `deep:${cacheKey}` : cacheKey
+  const cached = rhymeCache.get(key)
   if (cached) return cached
   const target = analyzeWord(word)
   const empty: RhymeResults = { perfect: [], multi: [], slant: [] }
   if (!target) return empty
-  const pool = getCandidates()
+  const pool = getCandidates(useDeep)
   const seen = new Set([target.word])
   const perfect: RhymeEntry[] = []
   const multi: RhymeEntry[] = []
@@ -424,19 +494,19 @@ export function findRhymes(word: string): RhymeResults {
   multi.sort((a, b) => a.syllables - b.syllables || a.rank - b.rank)
   slant.sort(byRelevance)
   const result = {
-    perfect: perfect.slice(0, 90),
-    multi: multi.slice(0, 90),
-    slant: slant.slice(0, 90),
+    perfect,
+    multi,
+    slant: slant.slice(0, SLANT_LIMIT),
   }
   if (rhymeCache.size > 300) rhymeCache.clear()
-  rhymeCache.set(cacheKey, result)
+  rhymeCache.set(key, result)
   return result
 }
 
 export function sameSyllableWords(word: string, limit = 30): RhymeEntry[] {
   const target = analyzeWord(word)
   if (!target) return []
-  const pool = getCandidates()
+  const pool = getCandidates(false)
   const out: RhymeEntry[] = []
   for (const c of pool) {
     if (c.word === target.word) continue
