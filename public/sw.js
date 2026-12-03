@@ -5,7 +5,7 @@
  * build files, so the very first offline reload works. Bump CACHE when shipping
  * a change that must not be served from an older cache.
  */
-const CACHE = 'flowstate-v10'
+const CACHE = 'flowstate-v11'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-180.png']
 
 async function precache() {
