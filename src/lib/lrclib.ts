@@ -1,13 +1,13 @@
-import { sha256Hex, sha256Scratch } from './sha256'
+import { searchNonce, targetWords } from './lrclibPow'
 
 /**
  * Publishing timed lyrics to LRCLIB.
  *
  * LRCLIB has no accounts: it hands out a challenge and expects a nonce whose
  * `SHA-256(prefix + nonce)` falls below a target, then takes the lyrics at
- * `/api/publish` with that token (`prefix:nonce`, split by the server before it
- * hashes the two halves back together without the colon). The search runs here,
- * in chunks, so the tab stays usable while it works.
+ * `/api/publish` with that token (`prefix:nonce`, the server splitting the token
+ * and hashing the halves back together). The search runs in one worker per core,
+ * so it finishes in seconds while the tab stays usable.
  */
 export const LRCLIB_API = 'https://lrclib.net/api'
 /** Browsers will not set a User-Agent; LRCLIB reads this header instead. */
@@ -33,6 +33,8 @@ export interface SolveOptions {
   signal?: AbortSignal
   /** Hashes between yields; the tests shrink it, the app keeps it fast. */
   batch?: number
+  /** Searchers to start. Two or more uses workers; one runs on this thread. */
+  workers?: number
 }
 
 export interface PublishOptions extends SolveOptions {
@@ -66,15 +68,88 @@ export async function requestChallenge(fetcher: typeof fetch = fetch): Promise<C
   return { prefix: data.prefix, target: data.target.trim().toLowerCase() }
 }
 
-const NONCE_CHARS = 16
-const NONCE_DIGITS = 8
-
-const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+/** Hashes per worker between reports; big enough that the messages do not matter. */
+const WORKER_BATCH = 200_000
+const MAX_SEARCHERS = 8
 
 /**
- * The nonce for a challenge. The message is the prefix followed by 16 hex
- * characters, so its padded block is the same size every try and the buffers are
- * reused; only the last eight characters change.
+ * How many searchers to start. A live challenge is millions of hashes, so this
+ * is the difference between seconds and minutes; a page with one usable core, or
+ * a test environment, runs the search inline instead.
+ */
+function searcherCount(): number {
+  if (typeof Worker === 'undefined') return 1
+  // Test environments expose a Worker that never answers a module URL.
+  if (import.meta.env?.MODE === 'test') return 1
+  const cores = globalThis.navigator?.hardwareConcurrency ?? 4
+  return Math.max(1, Math.min(MAX_SEARCHERS, cores - 1))
+}
+
+/** A worker could not be started at all, so the search has to run inline. */
+class NoWorkersError extends Error {}
+
+interface WorkerReply {
+  type: 'progress' | 'found' | 'error'
+  tries?: number
+  nonce?: string
+  message?: string
+}
+
+function searchInWorkers(
+  prefix: string,
+  target: string,
+  count: number,
+  opts: SolveOptions,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const workers: Worker[] = []
+    const tried = new Array<number>(count).fill(0)
+    let settled = false
+
+    const finish = (run: () => void) => {
+      if (settled) return
+      settled = true
+      for (const worker of workers) worker.terminate()
+      opts.signal?.removeEventListener('abort', onAbort)
+      run()
+    }
+    const onAbort = () => finish(() => reject(new Error('Stopped before the token was ready.')))
+    opts.signal?.addEventListener('abort', onAbort)
+
+    for (let index = 0; index < count; index++) {
+      let worker: Worker
+      try {
+        worker = new Worker(new URL('./lrclibPowWorker.ts', import.meta.url), { type: 'module' })
+      } catch {
+        finish(() => reject(new NoWorkersError('Workers are not available here.')))
+        return
+      }
+      worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+        const reply = event.data
+        if (reply.type === 'progress') {
+          tried[index] = reply.tries ?? 0
+          opts.onProgress?.(tried.reduce((sum, value) => sum + value, 0))
+          return
+        }
+        if (reply.type === 'found' && reply.nonce) {
+          finish(() => resolve(reply.nonce as string))
+          return
+        }
+        finish(() => reject(new Error(reply.message ?? 'The token search failed.')))
+      }
+      worker.onerror = () => finish(() => reject(new Error('The token search failed.')))
+      worker.postMessage({ prefix, target, index, stride: count, batch: WORKER_BATCH })
+      workers.push(worker)
+    }
+
+    if (opts.signal?.aborted) onAbort()
+  })
+}
+
+/**
+ * The nonce for a challenge: a counter whose `SHA-256(prefix + nonce)` falls
+ * below the target. One worker per spare core shares the counter space, so the
+ * page keeps its thread and the search finishes in seconds rather than minutes.
  */
 export async function solveChallenge(
   prefix: string,
@@ -82,42 +157,34 @@ export async function solveChallenge(
   opts: SolveOptions = {},
 ): Promise<string> {
   const wanted = target.trim().toLowerCase()
-  if (!/^[0-9a-f]{64}$/.test(wanted)) throw new Error('LRCLIB sent a challenge this app cannot read.')
-  const head = new TextEncoder().encode(prefix)
-  const message = new Uint8Array(head.length + NONCE_CHARS)
-  message.set(head)
-  // The high half of the nonce stays zero; 2^32 tries is far past any target.
-  for (let i = 0; i < NONCE_DIGITS; i++) message[head.length + i] = 0x30
-  const scratch = sha256Scratch()
-  const batch = Math.max(1, opts.batch ?? 20_000)
-  const digits = new Array<string>(NONCE_DIGITS)
-  let counter = 0
-  let tries = 0
+  const words = targetWords(wanted)
+  if (!words) throw new Error('LRCLIB sent a challenge this app cannot read.')
 
-  for (;;) {
-    for (let i = 0; i < batch; i++) {
-      let value = counter++ >>> 0
-      for (let d = NONCE_DIGITS - 1; d >= 0; d--) {
-        const nibble = value & 15
-        message[head.length + NONCE_DIGITS + d] = nibble < 10 ? 48 + nibble : 87 + nibble
-        value >>>= 4
-      }
-      const digest = sha256Hex(message, scratch)
-      tries++
-      if (digest < wanted) {
-        opts.onProgress?.(tries)
-        let rest = (counter - 1) >>> 0
-        for (let d = NONCE_DIGITS - 1; d >= 0; d--) {
-          digits[d] = (rest & 15).toString(16)
-          rest >>>= 4
-        }
-        return `${'0'.repeat(NONCE_DIGITS)}${digits.join('')}`
-      }
-    }
-    opts.onProgress?.(tries)
-    await wait()
-    if (opts.signal?.aborted) throw new Error('Stopped before the token was ready.')
+  const count = Math.max(1, Math.floor(opts.workers ?? searcherCount()))
+  if (count < 2) {
+    const found = await searchNonce(prefix, words, {
+      batch: opts.batch,
+      signal: opts.signal,
+      onProgress: opts.onProgress,
+    })
+    if (!found) throw new Error('The token search did not finish.')
+    return found.nonce
   }
+
+  // No workers here — a page without module workers, or the Electron build on
+  // `file://` — so the same search runs on this thread instead.
+  try {
+    return await searchInWorkers(prefix, wanted, count, opts)
+  } catch (error) {
+    if (!(error instanceof NoWorkersError)) throw error
+  }
+  const found = await searchNonce(prefix, words, {
+    batch: opts.batch,
+    signal: opts.signal,
+    onProgress: opts.onProgress,
+  })
+  if (!found) throw new Error('The token search did not finish.')
+  return found.nonce
 }
 
 async function problemFrom(res: Response): Promise<string> {

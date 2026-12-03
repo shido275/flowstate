@@ -36,25 +36,15 @@ export function sha256Scratch(): ShaScratch {
   }
 }
 
-/** Lowercase hex digest of `bytes`. Pass a scratch object to reuse its buffers. */
-export function sha256Hex(bytes: Uint8Array, scratch: ShaScratch = sha256Scratch()): string {
-  const total = ((bytes.length + 9 + 63) >> 6) << 6
-  if (scratch.block.length < total) {
-    scratch.block = new Uint8Array(total)
-    scratch.view = new DataView(scratch.block.buffer)
-  }
-  const block = scratch.block
-  block.fill(0, 0, total)
-  block.set(bytes, 0)
-  block[bytes.length] = 0x80
-  scratch.view.setUint32(total - 4, bytes.length * 8, false)
-
+/**
+ * Compresses one padded 64-byte block into the state already in `scratch`. The
+ * proof-of-work loop writes its nonce straight into that block and calls this, so
+ * nothing is allocated or copied per attempt.
+ */
+function compress(scratch: ShaScratch, offset: number): void {
   const H = scratch.state
-  H.set(IV)
   const W = scratch.words
-
-  for (let offset = 0; offset < total; offset += 64) {
-    for (let i = 0; i < 16; i++) W[i] = scratch.view.getUint32(offset + i * 4, false)
+  for (let i = 0; i < 16; i++) W[i] = scratch.view.getUint32(offset + i * 4, false)
     for (let i = 16; i < 64; i++) {
       const w15 = W[i - 15]
       const w2 = W[i - 2]
@@ -92,10 +82,41 @@ export function sha256Hex(bytes: Uint8Array, scratch: ShaScratch = sha256Scratch
     H[3] = (H[3] + d) >>> 0
     H[4] = (H[4] + e) >>> 0
     H[5] = (H[5] + f) >>> 0
-    H[6] = (H[6] + g) >>> 0
-    H[7] = (H[7] + h) >>> 0
-  }
+  H[6] = (H[6] + g) >>> 0
+  H[7] = (H[7] + h) >>> 0
+}
 
+/**
+ * The digest's eight big-endian words of a single block that is already padded
+ * and held in `scratch`. The caller owns that block.
+ */
+export function sha256Block(scratch: ShaScratch): Uint32Array {
+  scratch.state.set(IV)
+  compress(scratch, 0)
+  return scratch.state
+}
+
+/** The digest's eight big-endian words, without building the hex string. */
+export function sha256Words(bytes: Uint8Array, scratch: ShaScratch = sha256Scratch()): Uint32Array {
+  const total = ((bytes.length + 9 + 63) >> 6) << 6
+  if (scratch.block.length < total) {
+    scratch.block = new Uint8Array(total)
+    scratch.view = new DataView(scratch.block.buffer)
+  }
+  const block = scratch.block
+  block.fill(0, 0, total)
+  block.set(bytes, 0)
+  block[bytes.length] = 0x80
+  scratch.view.setUint32(total - 4, bytes.length * 8, false)
+
+  scratch.state.set(IV)
+  for (let offset = 0; offset < total; offset += 64) compress(scratch, offset)
+  return scratch.state
+}
+
+/** Lowercase hex digest of `bytes`. Pass a scratch object to reuse its buffers. */
+export function sha256Hex(bytes: Uint8Array, scratch: ShaScratch = sha256Scratch()): string {
+  const H = sha256Words(bytes, scratch)
   let out = ''
   for (let i = 0; i < 8; i++) out += H[i].toString(16).padStart(8, '0')
   return out

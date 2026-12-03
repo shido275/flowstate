@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { sha256Hex, sha256Scratch } from './sha256'
+import { sha256Block, sha256Hex, sha256Scratch, sha256Words } from './sha256'
 import {
   LRCLIB_API, publishLyrics, publishProblem, requestChallenge, solveChallenge, type PublishInput,
 } from './lrclib'
+import { nonceFor, searchNonce, targetWords, underTarget } from './lrclibPow'
 import { buildLrc, lrcStamp, parseLrc, plainFromPoints, spreadByTempo, trackSeconds } from './lrc'
 import { chatEndpoint, assistantMessages, replyText, songSnapshot } from './ai'
 import { BEAT_PROVIDERS, readSongBeat } from './beatSources'
@@ -179,6 +180,48 @@ const publishInput: PublishInput = {
   plainLyrics: 'one\ntwo',
   syncedLyrics: '[00:00.00]one\n[00:04.00]two',
 }
+
+describe('proof of work', () => {
+  it('reads a digest as words, the way the target compares', () => {
+    const bytes = encoder.encode('abc')
+    const words = sha256Words(bytes)
+    const hex = sha256Hex(bytes)
+    expect(Array.from(words, (word) => word.toString(16).padStart(8, '0')).join('')).toBe(hex)
+    // The block path and the message path must agree, since the search uses one.
+    const scratch = sha256Scratch()
+    const block = new Uint8Array(64)
+    block.set(bytes)
+    block[3] = 0x80
+    new DataView(block.buffer).setUint32(60, 24, false)
+    scratch.block = block
+    scratch.view = new DataView(block.buffer)
+    expect(Array.from(sha256Block(scratch)).join()).toBe(Array.from(words).join())
+  })
+
+  it('compares a digest against a target by size, not by text', () => {
+    const target = targetWords('00ff' + '0'.repeat(60))
+    expect(target).not.toBeNull()
+    // Equal is not below, and one less in the first word is.
+    expect(underTarget(new Uint32Array([0x00ff0000, 0, 0, 0, 0, 0, 0, 0]), target!)).toBe(false)
+    expect(underTarget(new Uint32Array([0x00feffff, 0, 0, 0, 0, 0, 0, 0]), target!)).toBe(true)
+    expect(targetWords('zz')).toBeNull()
+  })
+
+  it('writes the nonce as eight zeroes and the counter in hex', () => {
+    expect(nonceFor(0)).toBe('0000000000000000')
+    expect(nonceFor(0xdeadbeef)).toBe('00000000deadbeef')
+  })
+
+  it('finds a nonce under a target, and keeps to its share of the counters', async () => {
+    const prefix = 'VXMwW2qPfW2gkCNSl1i708NJkDghtAyU'
+    const target = targetWords('00ff' + '0'.repeat(60))!
+    const found = await searchNonce(prefix, target, { index: 1, stride: 4, batch: 32 })
+    expect(found).not.toBeNull()
+    expect(Number.parseInt(found!.nonce.slice(8), 16) % 4).toBe(1)
+    const digest = sha256Words(encoder.encode(`${prefix}${found!.nonce}`))
+    expect(underTarget(digest, target)).toBe(true)
+  })
+})
 
 describe('lrclib', () => {
   it('checks the fields LRCLIB insists on', () => {
