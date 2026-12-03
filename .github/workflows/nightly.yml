@@ -32,6 +32,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Maven Central rate-limits a shared CI address with HTTP 429 and Gradle
+      # treats that as fatal, so keep the resolved dependencies between runs: a
+      # warm cache asks Maven for nothing. `basic` is the open-source caching
+      # provider, which is what this repository's license allows.
+      - name: Set up Gradle and its dependency cache
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
       # No android-actions/setup-android here: it always runs `sdkmanager tools`
       # first, and that package no longer exists in the SDK repo, so the step dies
       # with "Failed to find package 'tools'" before anything else runs. The
@@ -77,6 +85,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -o pipefail
           version=$(node -p "require('./package.json').version")
           nightly="$version-nightly.$(git rev-parse --short HEAD)"
           code=$(node -e "
@@ -88,11 +97,40 @@ jobs:
           ")
           echo "version=$nightly" >> "$GITHUB_OUTPUT"
           echo "Building versionName=$nightly versionCode=$code"
-          cd android && chmod +x gradlew && ./gradlew assembleRelease \
-            "-PversionName=$nightly" "-PversionCode=$code" \
-            "-PstoreFile=$RUNNER_TEMP/flowstate-release.p12" \
-            "-PstorePassword=$STORE_PASSWORD" "-PkeyAlias=$KEY_ALIAS" "-PkeyPassword=$KEY_PASSWORD" \
-            --no-daemon
+          cd android && chmod +x gradlew
+
+          build() {
+            ./gradlew assembleRelease \
+              "-PversionName=$nightly" "-PversionCode=$code" \
+              "-PstoreFile=$RUNNER_TEMP/flowstate-release.p12" \
+              "-PstorePassword=$STORE_PASSWORD" "-PkeyAlias=$KEY_ALIAS" "-PkeyPassword=$KEY_PASSWORD" \
+              --no-daemon --console=plain
+          }
+
+          # Gradle does not retry an HTTP 429 during dependency resolution, so one
+          # busy minute on Maven Central used to lose the whole nightly. The cache
+          # above means the dependencies are usually already here; when a
+          # resolution still fails transiently, ask again rather than give up. A
+          # real build error is not retried: three attempts at a compile failure
+          # would only delay the red build.
+          transient='HTTP 429|Too Many Requests|Could not (GET|HEAD|resolve)|Connection (reset|refused)|Read timed out|Temporary failure in name resolution|502 Bad Gateway|503 Service Unavailable'
+          for attempt in 1 2 3; do
+            if build 2>&1 | tee "$RUNNER_TEMP/gradle-$attempt.log"; then
+              echo "Gradle succeeded on attempt $attempt"
+              exit 0
+            fi
+            if ! grep -Eqi "$transient" "$RUNNER_TEMP/gradle-$attempt.log"; then
+              echo "::error::Gradle failed and its log shows no transient repository error, so it is not retried"
+              exit 1
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Gradle still failed on the third attempt after a transient repository error"
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "::warning::A repository request failed transiently; retrying in ${delay}s (attempt $((attempt + 1)) of 3)"
+            sleep "$delay"
+          done
 
       # A wrong versionName only shows up on a phone, so fail here instead.
       - name: Check the APK carries that version and the release signature
