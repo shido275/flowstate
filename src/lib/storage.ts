@@ -744,11 +744,71 @@ export function clearTakeUploadFailure(id: string): void {
 
 /* ------------------------------- beat storage ----------------------------- */
 
-// A beat the writer chose on this device lives beside the takes: it is audio, it
-// can be several megabytes, and it never travels to the account.
+// A beat the writer chose on this device lives beside the takes: it is audio and
+// can be several megabytes. Unlike a cover it is fetched from the account when
+// someone presses play, so a device may hold a copy it did not pick.
 export const putBeatBlob = (id: string, blob: Blob): Promise<void> => putBlob(BEATS, id, blob)
 export const getBeatBlob = (id: string): Promise<Blob | null> => readBlob(BEATS, id)
-export const deleteBeatBlob = (id: string): Promise<void> => dropBlob(BEATS, id)
+
+/**
+ * Removes the cached audio, and with it the note that this browser had already
+ * sent it: the file is gone, so nothing points at that object any more.
+ */
+export async function deleteBeatBlob(id: string): Promise<void> {
+  await dropBlob(BEATS, id)
+  forgetBeatUpload(id)
+}
+
+// A beat file is sent to the account once, like a take's audio. Remembering that
+// here keeps a reload from re-uploading megabytes; the mark is per browser, and
+// losing it only costs one re-send.
+const BEAT_UPLOADS = 'flowstate.beats.uploaded'
+
+function readBeatUploads(): Set<string> {
+  try {
+    const stored = localStorage.getItem(BEAT_UPLOADS)
+    const ids: unknown = stored ? JSON.parse(stored) : []
+    return new Set(
+      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+/** True when this browser already copied the beat's audio to the account. */
+export const beatUploaded = (id: string): boolean => readBeatUploads().has(id)
+
+export function markBeatUploaded(id: string): void {
+  try {
+    const ids = readBeatUploads()
+    if (ids.has(id)) return
+    ids.add(id)
+    localStorage.setItem(BEAT_UPLOADS, JSON.stringify([...ids]))
+  } catch {
+    // Private mode: the audio still syncs, it is just sent again next visit.
+  }
+}
+
+function forgetBeatUpload(id: string): void {
+  try {
+    const ids = readBeatUploads()
+    if (!ids.delete(id)) return
+    if (ids.size) localStorage.setItem(BEAT_UPLOADS, JSON.stringify([...ids]))
+    else localStorage.removeItem(BEAT_UPLOADS)
+  } catch {
+    // Nothing stored, nothing to forget.
+  }
+}
+
+/** Forgets every mark, for when the account's copy has been erased. */
+export function forgetBeatUploads(): void {
+  try {
+    localStorage.removeItem(BEAT_UPLOADS)
+  } catch {
+    // Nothing stored, nothing to forget.
+  }
+}
 
 /* ------------------------------ cover storage ----------------------------- */
 

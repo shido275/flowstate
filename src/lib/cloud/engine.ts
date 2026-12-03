@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AppState, Song } from '../../types'
+import { beatPath, isBeatPath } from './beats'
 import { coverPath, isCoverPath, isMissingBucket } from './covers'
 import { isTakePath, takePath } from './takes'
 import {
@@ -44,6 +45,8 @@ const ART_SETUP_MESSAGE =
   'Cover art cannot sync until the “covers” bucket exists. Apply supabase/migrations/0005_cover_art.sql to the project, then sync again.'
 const TAKE_SETUP_MESSAGE =
   'Take audio cannot sync until the “takes” bucket exists. Apply supabase/migrations/0006_take_audio.sql to the project, then sync again.'
+const BEAT_SETUP_MESSAGE =
+  'Beat audio cannot sync until the “beats” bucket exists. Apply supabase/migrations/0019_beat_audio.sql to the project, then sync again.'
 
 const OFFLINE_MESSAGE = 'Could not reach the cloud. Your work is still saved here.'
 
@@ -63,6 +66,8 @@ export interface SyncDeps {
   covers?: CoverSyncDeps
   /** A take's audio travels the same way. Also omitted in tests that do not care. */
   takes?: TakeSyncDeps
+  /** A beat chosen as a file travels too, in its own bucket. */
+  beats?: BeatSyncDeps
 }
 
 /**
@@ -100,6 +105,7 @@ export interface FileSyncDeps {
 
 export type CoverSyncDeps = FileSyncDeps
 export type TakeSyncDeps = FileSyncDeps
+export type BeatSyncDeps = FileSyncDeps
 
 /** One bucket's worth of song files, and which of a song's files belong in it. */
 interface FileGroup {
@@ -211,6 +217,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
 
   const artState = fileState()
   const takeState = fileState()
+  const beatState = fileState()
 
   const now = deps.now ?? (() => Date.now())
   const retry =
@@ -254,6 +261,24 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
       }
     : null
 
+  const beatGroup: FileGroup | null = deps.beats
+    ? {
+        deps: deps.beats,
+        state: beatState,
+        // A beat is one file the song points at, and only when it was chosen as
+        // audio rather than linked from a marketplace or video site.
+        files: (song) =>
+          song.beat?.provider === 'file' && song.beat.file ? [song.beat.file.id] : [],
+        active: (song) => !song.deletedAt && !song.purgedAt,
+        path: beatPath,
+        isPath: isBeatPath,
+        // Like a take, the audio is fetched when someone presses play: opening a
+        // song should not download megabytes nobody asked to hear.
+        pull: false,
+        setupMessage: BEAT_SETUP_MESSAGE,
+      }
+    : null
+
   const reset = () => {
     mirror.clear()
     prefsMirror.current = null
@@ -264,6 +289,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
     retries = 0
     resetFileState(artState)
     resetFileState(takeState)
+    resetFileState(beatState)
   }
 
   async function pushSong(supabase: SupabaseClient, song: Song): Promise<boolean> {
@@ -540,7 +566,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
 
       // After the songs, so a new row exists before its files are written under it.
       const problems: string[] = []
-      for (const group of [coverGroup, takeGroup]) {
+      for (const group of [coverGroup, takeGroup, beatGroup]) {
         if (!group) continue
         const problem = await syncFiles(supabase, group, library, mode === 'full')
         if (problem) problems.push(problem)
@@ -605,7 +631,7 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
    */
   const retryFile = (id: string) => {
     const suffix = `/${id}`
-    for (const state of [artState, takeState]) {
+    for (const state of [artState, takeState, beatState]) {
       for (const key of [...state.deferred.keys()]) {
         if (key.endsWith(suffix)) state.deferred.delete(key)
       }

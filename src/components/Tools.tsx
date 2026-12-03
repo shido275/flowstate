@@ -39,6 +39,8 @@ interface Props {
   onJumpToLine: (lineId: string) => void
   onAddSnippet: (text: string) => void
   onRemoveSnippet: (id: string) => void
+  /** Ask the account for a sync pass, so a new full song's audio goes up now. */
+  onSyncAudio?: () => void
 }
 
 const TABS: { id: ToolTab; label: string; icon: React.ReactNode; hint: string }[] = [
@@ -69,7 +71,7 @@ function dailyGameWord() {
 
 export default function Tools({
   open, initialTab, song, settings, genre, dark, snippets, onClose, onUpdateSong, onNotify,
-  onJumpToLine, onAddSnippet, onRemoveSnippet,
+  onJumpToLine, onAddSnippet, onRemoveSnippet, onSyncAudio,
 }: Props) {
   const [tab, setTab] = useState<ToolTab>(initialTab)
   // The assistant is a tab only while it is switched on, so the tool list stays
@@ -132,7 +134,14 @@ export default function Tools({
                 onNotify={onNotify}
               />
             )}
-            {tab === 'synced' && <SyncedLyrics song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
+            {tab === 'synced' && (
+              <SyncedLyrics
+                song={song}
+                onUpdateSong={onUpdateSong}
+                onNotify={onNotify}
+                onAudioAdded={onSyncAudio}
+              />
+            )}
             {tab === 'practice' && <PracticeTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'ideas' && <IdeasTool song={song} onUpdateSong={onUpdateSong} onNotify={onNotify} />}
             {tab === 'song' && (

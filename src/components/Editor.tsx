@@ -15,7 +15,7 @@ import {
 import { BeatEngine, tapBpm } from '../lib/audio'
 import { beatAddress, beatProviderLabel } from '../lib/beatSources'
 import { beatEmbed, preconnectBeat } from '../lib/beatPlayer'
-import { beatSource, warmBeat } from '../lib/beatAudio'
+import { beatAudioFor, warmBeat } from '../lib/beatAudio'
 import { deleteTakeBlob, formatRelative } from '../lib/storage'
 import type { SongVersion } from '../lib/versions'
 import LineRow, { type WordTarget } from './LineRow'
@@ -411,9 +411,9 @@ export default function Editor({
     if (beatLoadingRef.current) return
     beatLoadingRef.current = true
     try {
-      const source = await beatSource(id, 'dock')
+      const source = await beatAudioFor(song.id, id, 'dock')
       if (!source) {
-        onNotify('That beat file is not on this device — add it again to play this song’s beat')
+        onNotify('That beat file isn’t on this device or in your account — add it again to play it')
         return
       }
       beatAudioRef.current = source.audio
@@ -901,6 +901,7 @@ export default function Editor({
         onJumpToLine={jumpToLine}
         onAddSnippet={onAddSnippet}
         onRemoveSnippet={onRemoveSnippet}
+        onSyncAudio={() => void cloud.syncNow()}
       />
 
       <HistorySheet

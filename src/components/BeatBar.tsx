@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Music2, Pause, Play, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { beatProviderLabel } from '../lib/beatSources'
-import { beatSource } from '../lib/beatAudio'
+import { beatAudioFor, beatSource } from '../lib/beatAudio'
 
 /**
  * The beat the song was written to. A linked beat opens where it lives (the
@@ -15,12 +15,18 @@ export default function BeatBar({ song, onEdit, onPlay }: { song: Song; onEdit: 
   const link = beat && beat.provider !== 'file' ? beat.url : undefined
   const [src, setSrc] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
+  // A beat picked on another device lives in the account: the first tap here
+  // fetches it instead of doing nothing.
+  const [loading, setLoading] = useState(false)
+  const [absent, setAbsent] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
   // The strip takes its player from the shared cache, so a beat the dock has
   // already warmed is ready here on the first tap too.
   useEffect(() => {
     setPlaying(false)
+    setLoading(false)
+    setAbsent(false)
     audioRef.current?.pause()
     audioRef.current = null
     setSrc(null)
@@ -40,9 +46,22 @@ export default function BeatBar({ song, onEdit, onPlay }: { song: Song; onEdit: 
     }
   }, [file?.id])
 
-  const toggleFile = () => {
-    const audio = audioRef.current
-    if (!audio) return
+  const toggleFile = async () => {
+    if (!file) return
+    let audio = audioRef.current
+    if (!audio) {
+      setLoading(true)
+      const ready = await beatAudioFor(song.id, file.id, 'bar').catch(() => null)
+      setLoading(false)
+      if (!ready) {
+        setAbsent(true)
+        return
+      }
+      setAbsent(false)
+      setSrc(ready.url)
+      audioRef.current = ready.audio
+      audio = ready.audio
+    }
     if (playing) {
       audio.pause()
       setPlaying(false)
@@ -68,11 +87,19 @@ export default function BeatBar({ song, onEdit, onPlay }: { song: Song; onEdit: 
       <Music2 size={13} className="beat-icon" />
       {file ? (
         <>
-          <button className="beat-play" onClick={toggleFile} disabled={!src}>
+          <button className="beat-play" onClick={() => void toggleFile()} disabled={loading}>
             {playing ? <Pause size={13} /> : <Play size={13} />}
             <span>{file.name}</span>
           </button>
-          {!src && <span className="beat-note">not on this device</span>}
+          {!src && (
+            <span className="beat-note">
+              {loading
+                ? 'fetching…'
+                : absent
+                  ? 'audio not available here'
+                  : 'not on this device — tap to load it'}
+            </span>
+          )}
         </>
       ) : (
         <button

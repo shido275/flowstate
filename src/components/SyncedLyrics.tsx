@@ -5,7 +5,7 @@ import { uid } from '../types'
 import { BeatEngine } from '../lib/audio'
 import { buildLrc, lrcStamp, plainFromPoints, trackSeconds, type SyncPoint } from '../lib/lrc'
 import { publishLyrics } from '../lib/lrclib'
-import { beatSource } from '../lib/beatAudio'
+import { beatAudioFor } from '../lib/beatAudio'
 import { deviceId, getTakeBlob, putTakeBlob, takeLocation } from '../lib/storage'
 import { fetchTakeAudio } from '../lib/cloud/takeAudio'
 import { useTakeLocations } from '../lib/cloud/useTakeLocations'
@@ -14,6 +14,8 @@ interface Props {
   song: Song
   onUpdateSong: (song: Song) => void
   onNotify: (msg: string) => void
+  /** Called when a full song was added, so its audio can go up to the account now. */
+  onAudioAdded?: () => void
 }
 
 /**
@@ -50,7 +52,7 @@ function audioSeconds(file: File): Promise<number> {
  * The same stamps make the `.lrc` and the record LRCLIB publishes, so what the
  * writer hears is what the database gets.
  */
-export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
+export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdded }: Props) {
   const lines = useMemo(
     () => song.sections.flatMap((section) => section.lines.map((line) => line.text)),
     [song.sections],
@@ -167,7 +169,9 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
     } else {
       const file = song.beat?.provider === 'file' ? song.beat.file : undefined
       if (file) {
-        const source = await beatSource(file.id, 'sync')
+        // A beat picked on another device is in the account; fetching it here is
+        // what lets the clock run on the record rather than on the synth.
+        const source = await beatAudioFor(song.id, file.id, 'sync')
         if (source) {
           source.audio.loop = false
           audioRef.current = source.audio
@@ -210,6 +214,9 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify }: Props) {
       setTakeId(id)
       if (seconds) setDuration(Math.round(seconds))
       onNotify('Full song saved — it syncs with the song once you are signed in')
+      // Start the audio up now instead of leaving it for the next poll; the sync
+      // pass is what copies the take to the account.
+      onAudioAdded?.()
     } catch {
       onNotify('That audio file could not be stored')
     } finally {

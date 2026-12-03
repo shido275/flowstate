@@ -126,7 +126,7 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
       }
       setBeatProvider('file')
       setBeatError('')
-      onNotify('Beat file kept on this device')
+      onNotify('Beat file added — it syncs with the song across your devices')
     } catch {
       onNotify('That audio file could not be stored')
     } finally {
@@ -260,8 +260,8 @@ export default function SongDetails({ open, song, onClose, onUpdateSong, onNotif
               />
               <p className="tool-note">
                 {song.beat?.file
-                  ? `${song.beat.file.name} — played from this browser, so other devices see the song without it.`
-                  : 'An audio file is copied into this browser. It never leaves the device.'}
+                  ? `${song.beat.file.name} — it follows the song to your other devices and plays offline here.`
+                  : 'An audio file is copied to your account with the song, so every signed-in device can play it.'}
               </p>
             </>
           ) : (

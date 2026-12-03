@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_SETTINGS, emptyState, type AppState, type Song } from '../../types'
 import {
   createSyncEngine,
+  type BeatSyncDeps,
   type CoverSyncDeps,
   type SyncStatus,
   type TakeSyncDeps,
@@ -128,6 +129,7 @@ function harness(
   initial: Partial<AppState> = {},
   covers?: CoverSyncDeps,
   takes?: TakeSyncDeps,
+  beats?: BeatSyncDeps,
 ) {
   let state: AppState = { ...emptyState(), ...initial }
   const statuses: SyncStatus[] = []
@@ -149,6 +151,7 @@ function harness(
     now: () => Date.parse(cloud.stamp()),
     covers,
     takes,
+    beats,
     retry: (run) => {
       retries.push(run)
     },
@@ -726,5 +729,112 @@ describe('take audio', () => {
     await h.engine.sync('push')
 
     expect(bucket.has('a/take-1')).toBe(false)
+  })
+})
+
+describe('beat audio', () => {
+  const withBeatFile = (id: string, beatId: string, updatedAt = 100): Song =>
+    song(id, updatedAt, {
+      beat: { provider: 'file', file: { id: beatId, name: 'beat.mp3', type: 'audio/mpeg' } },
+    })
+
+  function fakes() {
+    const store = new Map<string, Blob>()
+    const bucket = new Map<string, Blob>()
+    const marked = new Set<string>()
+    const uploads: string[] = []
+    const beats: BeatSyncDeps = {
+      read: async (id) => store.get(id) ?? null,
+      write: async (id, blob) => {
+        store.set(id, blob)
+      },
+      upload: async (_client, doc, id, blob) => {
+        uploads.push(`${doc.id}/${id}`)
+        bucket.set(`${doc.id}/${id}`, blob)
+      },
+      download: async (_client, doc, id) => bucket.get(`${doc.id}/${id}`) ?? null,
+      list: async () => [...bucket.keys()],
+      remove: async (_client, paths) => {
+        for (const path of paths) bucket.delete(path)
+      },
+      isKnown: (id) => marked.has(id),
+      remember: (id) => marked.add(id),
+    }
+    return { store, bucket, marked, uploads, beats }
+  }
+
+  it('copies a beat file up once and does not send it again next visit', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, marked, uploads, beats } = fakes()
+    const blob = new Blob(['beat'], { type: 'audio/mpeg' })
+    store.set('beat-1', blob)
+
+    await harness(cloud, { songs: [withBeatFile('a', 'beat-1')] }, undefined, undefined, beats)
+      .engine.sync('full')
+    expect(bucket.get('a/beat-1')).toBe(blob)
+
+    // A reload builds a fresh engine in the same browser; only the mark keeps the
+    // audio from going up again on every visit.
+    await harness(cloud, { songs: [withBeatFile('a', 'beat-1')] }, undefined, undefined, beats)
+      .engine.sync('full')
+    expect(uploads).toEqual(['a/beat-1'])
+    expect(marked.has('beat-1')).toBe(true)
+  })
+
+  it('leaves a beat that only the account holds for play to fetch', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, beats } = fakes()
+    bucket.set('shared/beat-9', new Blob(['theirs'], { type: 'audio/mpeg' }))
+    cloud.put(withBeatFile('shared', 'beat-9'))
+    const h = harness(cloud, {}, undefined, undefined, beats)
+
+    await h.engine.sync('full')
+
+    // The song came down with the beat's name and id; the audio waits for a tap.
+    expect(h.getState().songs[0]?.beat?.file?.id).toBe('beat-9')
+    expect(store.has('beat-9')).toBe(false)
+  })
+
+  it('does not touch the bucket for a linked beat', async () => {
+    const cloud = new FakeCloud()
+    const { uploads, beats } = fakes()
+    const linked = song('a', 100, {
+      beat: { provider: 'youtube', url: 'https://www.youtube.com/watch?v=abc' },
+    })
+
+    await harness(cloud, { songs: [linked] }, undefined, undefined, beats).engine.sync('full')
+
+    expect(uploads).toEqual([])
+  })
+
+  it('clears the beat audio of a song purged here', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, beats } = fakes()
+    store.set('beat-1', new Blob(['beat']))
+    const h = harness(cloud, { songs: [withBeatFile('a', 'beat-1')] }, undefined, undefined, beats)
+    await h.engine.sync('full')
+    expect(bucket.has('a/beat-1')).toBe(true)
+
+    h.setState({
+      ...h.getState(),
+      songs: [{ ...withBeatFile('a', 'beat-1', 500), purgedAt: 500 }],
+    })
+    await h.engine.sync('push')
+
+    expect(bucket.has('a/beat-1')).toBe(false)
+  })
+
+  it('names the migration when beat audio has nowhere to go', async () => {
+    const cloud = new FakeCloud()
+    const { store, beats } = fakes()
+    beats.upload = async () => {
+      throw { statusCode: 400, message: 'Bucket not found' }
+    }
+    store.set('beat-1', new Blob(['beat']))
+    const h = harness(cloud, { songs: [withBeatFile('a', 'beat-1')] }, undefined, undefined, beats)
+
+    await h.engine.sync('full')
+
+    expect(h.errors.at(-1)).toContain('0019_beat_audio.sql')
   })
 })

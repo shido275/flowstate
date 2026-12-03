@@ -24,7 +24,7 @@ npm test         # analyzer and export smoke tests
 - Section types (intro, verse, pre-chorus, hook, bridge, outro), targets and reordering
 - Groups for albums, EPs and singles: every song belongs to one, and a group can be renamed or removed without its songs going anywhere (removing one returns them to Drafts)
 - Per-bar drafts, voice takes recorded to IndexedDB, and a local “spark” co-writer
-- A beat belongs to the song: link it from YouTube, BeatStars, Airbit, SoundCloud or Traktrain, or keep an audio file in the browser, under the song’s art and credits. The editor shows it above the page, and a linked beat opens where it lives
+- A beat belongs to the song: link it from YouTube, BeatStars, Airbit, SoundCloud or Traktrain, or keep an audio file, under the song’s art and credits. An audio file is copied to a private `beats` bucket with the song (`supabase/migrations/0019_beat_audio.sql` creates it, with the same membership rules as takes), so a beat picked on one device plays on the others; a device that does not have the file fetches it the first time someone presses play, and an offline copy stays in the browser. The editor shows it above the page, and a linked beat opens where it lives
 - Double-click any word for rhymes, same-syllable words, swaps and multi-syllable phrases
 - Rhymes come from the built-in dictionary, or from RhymeZone, RhymeBrain, rimas.es (Spanish, Catalan, German, French, Italian and Portuguese), ReimBuch (German), CercaRime (Italian) or any address you point it at — that is how another language gets in (Settings → Rhyme lookup)
 - Ghost rhymes on empty bars, focus mode, keyboard-first editing, paste-a-verse support
@@ -38,13 +38,13 @@ npm test         # analyzer and export smoke tests
 - Topic roller, 60-second freestyle pad, and a daily rhyme game
 - Song idea generator, full-song reader, structure reordering
 - Snippet vault: bookmark a bar in one song, pull it into another
-- Synced lyrics: play the beat, stamp each bar, and the timeline becomes an `.lrc` — then publish the timed lines to [LRCLIB](https://lrclib.net) from the same panel
+- Synced lyrics: play the beat or the finished song, stamp each bar, and the timeline becomes an `.lrc` — then publish the timed lines to [LRCLIB](https://lrclib.net) from the same panel
 - Optional AI assistant: off until you turn it on in Settings and give it an OpenAI-compatible endpoint, model and your own key; requests go straight from the browser to that endpoint
 - Export TXT, Markdown, LRC timeline, per-song JSON, 1080×1350 PNG, share sheet, print/PDF, and full JSON backup
 
 **Sound & performance**
 - Offline synthesized trap, drill, boom-bap and lo-fi drum patterns with BPM and tap tempo
-- Each song’s own beat: a marketplace or streaming link, or an audio file cached in this browser
+- Each song’s own beat: a marketplace or streaming link, or an audio file that follows the song to your other devices
 - Full-song booth recorder with an optional four-beat count-in and beat playback, alongside per-bar takes
 - Booth teleprompter with adjustable size, scroll speed, mirror and screen wake-lock
 
@@ -72,7 +72,7 @@ A free-plan Supabase project pauses after about a week without use; sync shows a
 
 Everything lives in `localStorage` (lyrics, settings, versions) and IndexedDB (audio takes) in your browser. There is no analytics. Nothing is uploaded unless you sign in, and signing out leaves every song on the device. Settings counts take audio separately from drafts, lists the takes downloaded from your account so they can be cleared and fetched again, and asks the browser to keep local audio from being evicted when space runs low.
 
-With sync on, your songs, settings, folders, snippet vault, taught pronunciations, cover art and full-song audio are stored in your Supabase project. **Erase my cloud copy** in the sync sheet removes what the account holds without touching this browser. Shared songs are where your lyrics are readable by other people: an invite link adds one writer as editor or viewer until the owner removes them, and a shared page is readable by anyone holding its link until it is taken down. Sharing a page returns only the title, liner notes, genre/tempo/key, section names and lyric text — never take audio, the beat, device ids or collaborator emails. The preview card drawn when you share the page shows that same title, credits and lyrics, and is deleted along with the page. Passwords are handled by Supabase Auth and never touch Flowstate code.
+With sync on, your songs, settings, folders, snippet vault, taught pronunciations, cover art, beat audio and full-song audio are stored in your Supabase project. **Erase my cloud copy** in the sync sheet removes what the account holds without touching this browser. Shared songs are where your lyrics are readable by other people: an invite link adds one writer as editor or viewer until the owner removes them, and a shared page is readable by anyone holding its link until it is taken down. Sharing a page returns only the title, liner notes, genre/tempo/key, section names and lyric text — never take audio, the beat, device ids or collaborator emails. The preview card drawn when you share the page shows that same title, credits and lyrics, and is deleted along with the page. Passwords are handled by Supabase Auth and never touch Flowstate code.
 
 Export a backup from Settings to move your library without an account. If two tabs have the same library open, the second one stops writing and offers to load the other tab's version instead of silently overwriting it.
 

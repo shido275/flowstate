@@ -1,4 +1,6 @@
-import { getBeatBlob } from './storage'
+import { downloadBeatAudio } from './cloud/beats'
+import { cloudConfigured, loadSupabase } from './cloud/client'
+import { getBeatBlob, markBeatUploaded, putBeatBlob } from './storage'
 
 /**
  * Beat files are audio: a few megabytes at least, often tens. Reading one out of
@@ -85,6 +87,51 @@ export function beatSource(id: string, slot = 'beat'): Promise<BeatAudio | null>
 export function warmBeat(id: string | null | undefined, slots: string[] = ['beat']): void {
   if (!id) return
   for (const slot of slots) void beatSource(id, slot).catch(() => undefined)
+}
+
+/**
+ * A beat this device does not have may still be in the account: another device
+ * picked it, or this browser's site data was cleared. Nothing here is fatal —
+ * signed out, offline, no bucket or a beat that was never uploaded all answer
+ * null, and the surface says the audio is not available.
+ */
+async function fetchAccountBeat(songId: string, id: string): Promise<Blob | null> {
+  if (!cloudConfigured) return null
+  const client = await loadSupabase().catch(() => null)
+  if (!client) return null
+  const { data } = await client.auth.getSession()
+  if (!data.session) return null
+  try {
+    const blob = await downloadBeatAudio(client, songId, id)
+    if (!blob) return null
+    // The account demonstrably holds this audio, so it must not be sent back on
+    // the next sync pass.
+    markBeatUploaded(id)
+    return blob
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The warmed player for a beat, from this device or, when only the account has
+ * it, fetched once on the tap and cached beside the local beats. Only pressing
+ * play pays for the download; opening a song does not.
+ */
+export async function beatAudioFor(
+  songId: string,
+  id: string,
+  slot = 'beat',
+): Promise<BeatAudio | null> {
+  const local = await beatSource(id, slot)
+  if (local) return local
+  // A failed local read is cached too, and it would answer null forever; drop it
+  // so the blob that arrives from the account gets an object URL of its own.
+  reads.delete(id)
+  const blob = await fetchAccountBeat(songId, id)
+  if (!blob) return null
+  await putBeatBlob(id, blob).catch(() => undefined)
+  return beatSource(id, slot)
 }
 
 /** Drop a beat that was replaced or deleted, so its memory goes with it. */

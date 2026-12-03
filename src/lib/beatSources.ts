@@ -56,7 +56,7 @@ export const BEAT_PROVIDERS: BeatProviderOption[] = [
     id: 'file',
     label: 'Audio file',
     placeholder: '',
-    note: 'An audio file is copied into this browser, so the beat plays offline and never leaves the device.',
+    note: 'An audio file is copied to your account with the song, so every signed-in device can play it. It is kept here too, so it plays offline.',
     hosts: null,
   },
 ]

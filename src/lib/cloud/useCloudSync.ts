@@ -2,15 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEFAULT_COVER_TYPE, type AppState, type Song } from '../../types'
 import {
+  beatUploaded,
   beginTakeUpload,
   clearTakeUploadFailure,
   endTakeUpload,
+  forgetBeatUploads,
   forgetTakeUploads,
+  getBeatBlob,
   getCoverBlob,
   getTakeBlob,
   loadOwnerId,
+  markBeatUploaded,
   markCloudErased,
   markTakeUploaded,
+  putBeatBlob,
   putCoverBlob,
   putTakeBlob,
   recordTakeUploadFailure,
@@ -18,6 +23,7 @@ import {
   takeUploadParked,
   takeUploaded,
 } from '../storage'
+import { downloadBeatAudio, listBeatPaths, removeBeats, uploadBeatAudio } from './beats'
 import { downloadCover, listCoverPaths, removeCovers, uploadCover } from './covers'
 import { uploadShareCard } from './shareCard'
 import {
@@ -211,6 +217,19 @@ export function useCloudSync(
           recordTakeUploadFailure(id, problem.reason, problem.permanent)
         },
         blocked: (id) => takeUploadParked(id),
+      },
+      // A beat file is one object per song. Its upload is quiet — a beat that
+      // will not go up leaves the lyrics synced and is retried later — and it is
+      // never downloaded during a sync pass, only when someone presses play.
+      beats: {
+        read: (id) => getBeatBlob(id).catch(() => null),
+        write: (id, blob) => putBeatBlob(id, blob),
+        upload: (supabase, song, id, blob) => uploadBeatAudio(supabase, song.id, id, blob),
+        download: (supabase, song, id) => downloadBeatAudio(supabase, song.id, id),
+        list: (supabase) => listBeatPaths(supabase),
+        remove: (supabase, paths) => removeBeats(supabase, paths),
+        isKnown: (id) => beatUploaded(id),
+        remember: (id) => markBeatUploaded(id),
       },
     })
   }
@@ -491,9 +510,10 @@ export function useCloudSync(
     if (!supabase) return 'Could not reach the cloud. Try again in a moment.'
     const { error: eraseError } = await supabase.rpc('delete_my_data')
     if (eraseError) return messageOf(eraseError, 'The cloud copy could not be erased. Try again.')
-    // The bucket is empty now, so the next visit has to send the audio again and
-    // a take recorded elsewhere can no longer be assumed to be in the account.
+    // The buckets are empty now, so the next visit has to send the audio again
+    // and a take recorded elsewhere can no longer be assumed to be in the account.
     forgetTakeUploads()
+    forgetBeatUploads()
     markCloudErased()
     saveOwnerId(null)
     await signOut()

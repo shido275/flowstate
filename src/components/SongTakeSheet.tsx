@@ -24,7 +24,7 @@ import {
   takeUploading,
   type TakeUploadFailure,
 } from '../lib/storage'
-import { beatSource, warmBeat } from '../lib/beatAudio'
+import { beatAudioFor, warmBeat } from '../lib/beatAudio'
 import { fetchTakeAudio } from '../lib/cloud/takeAudio'
 import { useTakeLocations } from '../lib/cloud/useTakeLocations'
 import type { CloudControl } from '../lib/cloud/useCloudSync'
@@ -187,10 +187,10 @@ export default function SongTakeSheet({ open, song, settings, cloud, onClose, on
       return
     }
     if (beat.provider === 'file' && beat.file) {
-      const source = await beatSource(beat.file.id, 'take')
+      const source = await beatAudioFor(song.id, beat.file.id, 'take')
       if (token !== beatRequestRef.current) return
       if (!source) {
-        onNotify('That beat file is not on this device — the take will record without it')
+        onNotify('That beat file isn’t on this device or in your account — the take will record without it')
         return
       }
       source.audio.loop = true
