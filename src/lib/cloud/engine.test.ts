@@ -781,18 +781,27 @@ describe('beat audio', () => {
     expect(marked.has('beat-1')).toBe(true)
   })
 
-  it('leaves a beat that only the account holds for play to fetch', async () => {
+  it('brings down a beat that only the account holds', async () => {
     const cloud = new FakeCloud()
-    const { store, bucket, beats } = fakes()
-    bucket.set('shared/beat-9', new Blob(['theirs'], { type: 'audio/mpeg' }))
+    const { store, bucket, marked, uploads, beats } = fakes()
+    const blob = new Blob(['theirs'], { type: 'audio/mpeg' })
+    bucket.set('shared/beat-9', blob)
     cloud.put(withBeatFile('shared', 'beat-9'))
     const h = harness(cloud, {}, undefined, undefined, beats)
 
     await h.engine.sync('full')
 
-    // The song came down with the beat's name and id; the audio waits for a tap.
+    // The song comes down with the beat's id and the audio comes with it, so the
+    // song plays offline here before anyone presses play.
     expect(h.getState().songs[0]?.beat?.file?.id).toBe('beat-9')
-    expect(store.has('beat-9')).toBe(false)
+    expect(store.get('beat-9')).toBe(blob)
+    // The account demonstrably holds this audio, so a later visit must not send
+    // the same megabytes back up.
+    expect(marked.has('beat-9')).toBe(true)
+
+    await harness(cloud, { songs: [withBeatFile('shared', 'beat-9')] }, undefined, undefined, beats)
+      .engine.sync('full')
+    expect(uploads).toEqual([])
   })
 
   it('does not touch the bucket for a linked beat', async () => {
@@ -836,5 +845,38 @@ describe('beat audio', () => {
     await h.engine.sync('full')
 
     expect(h.errors.at(-1)).toContain('0019_beat_audio.sql')
+  })
+
+  it('names a beat that cannot be sent, parks it, and sends it again after a retry', async () => {
+    const cloud = new FakeCloud()
+    const { store, bucket, beats } = fakes()
+    const send = beats.upload
+    const failures: string[] = []
+    let parked = false
+    beats.upload = async () => {
+      throw new TypeError('Failed to fetch')
+    }
+    beats.fail = (id, error) => {
+      failures.push(`${id}:${(error as Error).message}`)
+    }
+    beats.blocked = () => parked
+    store.set('beat-1', new Blob(['beat']))
+    const h = harness(cloud, { songs: [withBeatFile('a', 'beat-1')] }, undefined, undefined, beats)
+
+    await h.engine.sync('full')
+    expect(failures).toEqual(['beat-1:Failed to fetch'])
+
+    // Parked: no later pass touches the audio until Retry lifts it.
+    parked = true
+    h.engine.retryFile('beat-1')
+    await h.engine.sync('full')
+    expect(failures).toHaveLength(1)
+
+    // What Retry does: clear the park, clear the backoff, send once more.
+    parked = false
+    beats.upload = send
+    h.engine.retryFile('beat-1')
+    await h.engine.sync('full')
+    expect(bucket.has('a/beat-1')).toBe(true)
   })
 })

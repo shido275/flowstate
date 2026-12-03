@@ -16,7 +16,13 @@ import { BeatEngine, tapBpm } from '../lib/audio'
 import { beatAddress, beatProviderLabel } from '../lib/beatSources'
 import { beatEmbed, preconnectBeat } from '../lib/beatPlayer'
 import { beatAudioFor, warmBeat } from '../lib/beatAudio'
-import { deleteTakeBlob, formatRelative } from '../lib/storage'
+import {
+  BEAT_UPLOADS_EVENT,
+  beatLocation,
+  beatUploadFailure,
+  deleteTakeBlob,
+  formatRelative,
+} from '../lib/storage'
 import type { SongVersion } from '../lib/versions'
 import LineRow, { type WordTarget } from './LineRow'
 import WordDrawer from './WordDrawer'
@@ -94,6 +100,14 @@ export default function Editor({
   const focusedOnce = useRef(false)
   const cover = useCoverState(song.cover)
   const beatFileId = song.beat?.provider === 'file' ? song.beat.file?.id : undefined
+  // The badge reads the beat's upload mark and failure from storage; this event
+  // is how it hears about a send that started, finished or was refused.
+  const [, setBeatSyncTick] = useState(0)
+  useEffect(() => {
+    const refresh = () => setBeatSyncTick((tick) => tick + 1)
+    window.addEventListener(BEAT_UPLOADS_EVENT, refresh)
+    return () => window.removeEventListener(BEAT_UPLOADS_EVENT, refresh)
+  }, [])
 
   // The cache owns the beat's object URL and its warmed player, so leaving a
   // song only has to stop the sound.
@@ -652,7 +666,27 @@ export default function Editor({
           </div>
         </div>
 
-        <BeatBar song={song} onEdit={() => setDetailsOpen(true)} onPlay={() => setBeatOpen(true)} />
+        <BeatBar
+          song={song}
+          onEdit={() => setDetailsOpen(true)}
+          onPlay={() => setBeatOpen(true)}
+          sync={
+            beatFileId
+              ? {
+                  state: beatLocation(beatFileId),
+                  reason: beatUploadFailure(beatFileId)?.reason,
+                  onRetry: () => {
+                    if (cloud.stage !== 'signed-in') {
+                      onNotify('Sign in to send the beat to your account')
+                      return
+                    }
+                    onNotify('Sending that beat again…')
+                    void cloud.retryBeatUpload(beatFileId)
+                  },
+                }
+              : undefined
+          }
+        />
 
         <div className="rule-with-dot" aria-hidden><span /><i /><span /></div>
 

@@ -776,29 +776,37 @@ function readBeatUploads(): Set<string> {
   }
 }
 
+/** Fired when a beat's place changes: sent, marked, or a failure recorded. */
+export const BEAT_UPLOADS_EVENT = 'flowstate:beats-changed'
+
 /** True when this browser already copied the beat's audio to the account. */
 export const beatUploaded = (id: string): boolean => readBeatUploads().has(id)
 
 export function markBeatUploaded(id: string): void {
   try {
     const ids = readBeatUploads()
-    if (ids.has(id)) return
-    ids.add(id)
-    localStorage.setItem(BEAT_UPLOADS, JSON.stringify([...ids]))
+    if (!ids.has(id)) {
+      ids.add(id)
+      localStorage.setItem(BEAT_UPLOADS, JSON.stringify([...ids]))
+    }
   } catch {
     // Private mode: the audio still syncs, it is just sent again next visit.
   }
+  // Reaching the account is exactly what ends a failure.
+  clearBeatUploadFailure(id)
 }
 
 function forgetBeatUpload(id: string): void {
   try {
     const ids = readBeatUploads()
-    if (!ids.delete(id)) return
-    if (ids.size) localStorage.setItem(BEAT_UPLOADS, JSON.stringify([...ids]))
-    else localStorage.removeItem(BEAT_UPLOADS)
+    if (ids.delete(id)) {
+      if (ids.size) localStorage.setItem(BEAT_UPLOADS, JSON.stringify([...ids]))
+      else localStorage.removeItem(BEAT_UPLOADS)
+    }
   } catch {
     // Nothing stored, nothing to forget.
   }
+  announceBeatUploads()
 }
 
 /** Forgets every mark, for when the account's copy has been erased. */
@@ -808,6 +816,130 @@ export function forgetBeatUploads(): void {
   } catch {
     // Nothing stored, nothing to forget.
   }
+  announceBeatUploads()
+}
+
+/**
+ * Where a beat's audio is, as the bar's badge reads it. The mark above is evidence
+ * the account has it; a recorded failure is evidence it does not. `device` covers
+ * both "the upload has not happened yet" and "this is the only copy", which is
+ * what a writer needs to know when another device cannot hear the beat.
+ */
+export type BeatLocation = 'account' | 'device' | 'sending' | 'failed'
+
+const BEAT_FAILURES = 'flowstate.beats.failed'
+/** Two tries tell a dropped connection from a beat this account will never take. */
+const MAX_BEAT_UPLOAD_TRIES = 2
+
+export interface BeatUploadFailure {
+  reason: string
+  at: number
+  attempts: number
+  parked: boolean
+}
+
+/** Sending is only true while an upload call is in flight, so it is not stored. */
+const sendingBeats = new Set<string>()
+
+function readBeatFailures(): Record<string, BeatUploadFailure> {
+  try {
+    const stored = localStorage.getItem(BEAT_FAILURES)
+    const parsed: unknown = stored ? JSON.parse(stored) : null
+    if (!parsed || typeof parsed !== 'object') return {}
+    const records: Record<string, BeatUploadFailure> = {}
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const record = value as Partial<BeatUploadFailure>
+      if (typeof record?.reason !== 'string') continue
+      records[id] = {
+        reason: record.reason,
+        at: typeof record.at === 'number' ? record.at : 0,
+        attempts: typeof record.attempts === 'number' ? record.attempts : 1,
+        parked: record.parked === true,
+      }
+    }
+    return records
+  } catch {
+    return {}
+  }
+}
+
+function writeBeatFailures(records: Record<string, BeatUploadFailure>): void {
+  try {
+    if (Object.keys(records).length) localStorage.setItem(BEAT_FAILURES, JSON.stringify(records))
+    else localStorage.removeItem(BEAT_FAILURES)
+  } catch {
+    // Private mode: the failure still shows for this session.
+  }
+}
+
+function announceBeatUploads(): void {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(BEAT_UPLOADS_EVENT))
+  } catch {
+    // No document to tell.
+  }
+}
+
+const beatUploading = (id: string): boolean => sendingBeats.has(id)
+
+export const beatUploadFailure = (id: string): BeatUploadFailure | null =>
+  readBeatFailures()[id] ?? null
+
+/** True when no further attempt is made until the bar's Retry asks for one. */
+export const beatUploadParked = (id: string): boolean => beatUploadFailure(id)?.parked === true
+
+export function beginBeatUpload(id: string): void {
+  if (sendingBeats.has(id)) return
+  sendingBeats.add(id)
+  announceBeatUploads()
+}
+
+export function endBeatUpload(id: string): void {
+  if (!sendingBeats.delete(id)) return
+  announceBeatUploads()
+}
+
+/**
+ * Records one failed attempt. A refusal waiting cannot fix (no bucket, over the
+ * cap, not allowed) parks the beat at once; a second soft failure does too, so a
+ * beat that was picked offline costs two tries rather than one per poll. Retry
+ * clears the record and the backoff, which is what lets a later pass send it.
+ */
+export function recordBeatUploadFailure(
+  id: string,
+  reason: string,
+  permanent: boolean,
+): BeatUploadFailure {
+  const previous = beatUploadFailure(id)
+  const attempts = (previous?.attempts ?? 0) + 1
+  const record: BeatUploadFailure = {
+    reason,
+    at: Date.now(),
+    attempts,
+    parked: permanent || attempts >= MAX_BEAT_UPLOAD_TRIES,
+  }
+  const records = readBeatFailures()
+  records[id] = record
+  writeBeatFailures(records)
+  sendingBeats.delete(id)
+  announceBeatUploads()
+  return record
+}
+
+/** Pressing Retry: the next pass is allowed to send this beat again. */
+export function clearBeatUploadFailure(id: string): void {
+  const records = readBeatFailures()
+  if (!(id in records)) return
+  delete records[id]
+  writeBeatFailures(records)
+  announceBeatUploads()
+}
+
+/** What the bar's badge says about one beat file. */
+export function beatLocation(id: string): BeatLocation {
+  if (beatUploading(id)) return 'sending'
+  if (beatUploadFailure(id)) return 'failed'
+  return beatUploaded(id) ? 'account' : 'device'
 }
 
 /* ------------------------------ cover storage ----------------------------- */

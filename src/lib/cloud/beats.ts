@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { isMissingFile } from './covers'
+import { isMissingBucket, isMissingFile } from './covers'
 
 /**
  * Private bucket created by supabase/migrations/0019_beat_audio.sql. A beat that
@@ -8,8 +8,9 @@ import { isMissingFile } from './covers'
  * the song may hear its beat, and only an owner or editor may add or replace one.
  *
  * The song doc carries the file's name, type and id; only the audio itself goes
- * through Storage, and only once. A device without the file fetches it when
- * someone presses play, not while syncing lyrics.
+ * through Storage, and only once per device. A device without the file brings it
+ * down on its next sync pass, so the song plays offline without the first tap
+ * paying for the download.
  */
 export const BEATS_BUCKET = 'beats'
 
@@ -17,6 +18,54 @@ export const beatPath = (songId: string, beatId: string): string => `${songId}/$
 
 /** The only shape a beat in this bucket has: one folder per song, one file per beat. */
 export const isBeatPath = (path: string): boolean => /^[^/]+\/[^/]+$/.test(path)
+
+function messageOf(error: unknown): string {
+  if (!error || typeof error !== 'object') return typeof error === 'string' ? error : ''
+  const message = (error as { message?: unknown }).message
+  return typeof message === 'string' ? message : ''
+}
+
+function statusOf(error: unknown): number | null {
+  if (!error || typeof error !== 'object') return null
+  const code =
+    (error as { statusCode?: unknown }).statusCode ?? (error as { status?: unknown }).status
+  const status = Number(code)
+  return Number.isFinite(status) ? status : null
+}
+
+/** The bucket's cap from 0019_beat_audio.sql: a bigger file can never go up. */
+const BEAT_SIZE_LIMIT = '40 MB'
+
+export interface BeatUploadProblem {
+  /** A clause the bar can read after "not sent — ". */
+  reason: string
+  /** True when waiting and trying again cannot change the answer. */
+  permanent: boolean
+}
+
+/**
+ * Why a beat upload failed, in words a writer can act on, and whether waiting
+ * could ever help. Storage reports a missing bucket, an oversized file and a
+ * policy refusal as ordinary errors, so reading them lives here beside the
+ * bucket's own limits rather than in the bar.
+ */
+export function beatUploadProblem(error: unknown): BeatUploadProblem {
+  const message = messageOf(error)
+  const status = statusOf(error)
+  if (isMissingBucket(error)) {
+    return { reason: 'the “beats” bucket isn’t set up yet', permanent: true }
+  }
+  if (status === 413 || /too large|exceeded the maximum|payload too large/i.test(message)) {
+    return { reason: `it is larger than the account’s ${BEAT_SIZE_LIMIT} limit`, permanent: true }
+  }
+  if (status === 403 || /row-level security|not allowed|unauthorized/i.test(message)) {
+    return { reason: 'this account can’t add beats to the song', permanent: true }
+  }
+  if (/failed to fetch|network|load failed|timed out|timeout|aborted|offline/i.test(message)) {
+    return { reason: 'the connection dropped', permanent: false }
+  }
+  return { reason: message || 'the upload didn’t finish', permanent: false }
+}
 
 /** The blob's own type is the truth; a picker sometimes hands over an empty one. */
 function audioType(blob: Blob): string {

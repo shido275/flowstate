@@ -115,8 +115,9 @@ async function fetchAccountBeat(songId: string, id: string): Promise<Blob | null
 
 /**
  * The warmed player for a beat, from this device or, when only the account has
- * it, fetched once on the tap and cached beside the local beats. Only pressing
- * play pays for the download; opening a song does not.
+ * it, fetched once and cached beside the local beats. Sync normally brings the
+ * file down ahead of time; this covers a beat the last pass has not reached, so
+ * only that case pays for the download on the tap.
  */
 export async function beatAudioFor(
   songId: string,

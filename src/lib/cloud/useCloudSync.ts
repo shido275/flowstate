@@ -4,7 +4,11 @@ import { DEFAULT_COVER_TYPE, type AppState, type Song } from '../../types'
 import {
   beatUploaded,
   beginTakeUpload,
+  beatUploadParked,
+  beginBeatUpload,
+  clearBeatUploadFailure,
   clearTakeUploadFailure,
+  endBeatUpload,
   endTakeUpload,
   forgetBeatUploads,
   forgetTakeUploads,
@@ -18,12 +22,19 @@ import {
   putBeatBlob,
   putCoverBlob,
   putTakeBlob,
+  recordBeatUploadFailure,
   recordTakeUploadFailure,
   saveOwnerId,
   takeUploadParked,
   takeUploaded,
 } from '../storage'
-import { downloadBeatAudio, listBeatPaths, removeBeats, uploadBeatAudio } from './beats'
+import {
+  beatUploadProblem,
+  downloadBeatAudio,
+  listBeatPaths,
+  removeBeats,
+  uploadBeatAudio,
+} from './beats'
 import { downloadCover, listCoverPaths, removeCovers, uploadCover } from './covers'
 import { uploadShareCard } from './shareCard'
 import {
@@ -109,6 +120,8 @@ export interface CloudControl {
   sharing: CloudSharing
   /** Send a parked take again after the booth shows why it failed. */
   retryTakeUpload: (takeId: string) => Promise<void>
+  /** Send a beat again after the bar shows why it did not reach the account. */
+  retryBeatUpload: (beatId: string) => Promise<void>
 }
 
 function messageOf(error: unknown, fallback: string): string {
@@ -219,8 +232,9 @@ export function useCloudSync(
         blocked: (id) => takeUploadParked(id),
       },
       // A beat file is one object per song. Its upload is quiet — a beat that
-      // will not go up leaves the lyrics synced and is retried later — and it is
-      // never downloaded during a sync pass, only when someone presses play.
+      // will not go up leaves the lyrics synced and is retried later — and a
+      // device without the file fetches it on the sync pass, because the beat is
+      // what the song plays against and what the lyrics are timed to.
       beats: {
         read: (id) => getBeatBlob(id).catch(() => null),
         write: (id, blob) => putBeatBlob(id, blob),
@@ -230,6 +244,15 @@ export function useCloudSync(
         remove: (supabase, paths) => removeBeats(supabase, paths),
         isKnown: (id) => beatUploaded(id),
         remember: (id) => markBeatUploaded(id),
+        // The bar shows where the file is and why it has not reached the account,
+        // so one that keeps failing is named and parked until Retry asks again.
+        begin: (id) => beginBeatUpload(id),
+        end: (id) => endBeatUpload(id),
+        fail: (id, error) => {
+          const problem = beatUploadProblem(error)
+          recordBeatUploadFailure(id, problem.reason, problem.permanent)
+        },
+        blocked: (id) => beatUploadParked(id),
       },
     })
   }
@@ -462,6 +485,13 @@ export function useCloudSync(
     await engineRef.current?.sync('full')
   }, [])
 
+  const retryBeatUpload = useCallback(async (beatId: string) => {
+    if (stageRef.current !== 'signed-in' || mismatch.current) return
+    clearBeatUploadFailure(beatId)
+    engineRef.current?.retryFile(beatId)
+    await engineRef.current?.sync('full')
+  }, [])
+
   /**
    * Keep this device's library and attach it to the account just signed in — the
    * songs are uploaded and merged like any other first sync.
@@ -568,5 +598,6 @@ export function useCloudSync(
     eraseCloudCopy,
     sharing,
     retryTakeUpload,
+    retryBeatUpload,
   }
 }

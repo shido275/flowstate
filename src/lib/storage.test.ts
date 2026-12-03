@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest'
 import type { Song } from '../types'
 import { newSong } from '../types'
 import {
+  beatLocation,
+  beatUploadFailure,
+  beatUploadParked,
+  beginBeatUpload,
+  endBeatUpload,
   forgetDownloadedTake,
+  markBeatUploaded,
   markCloudErased,
   markTakeDownloaded,
   markTakeUploaded,
   normalizeSong,
   parseState,
+  recordBeatUploadFailure,
   takeDownloaded,
   takeLocation,
 } from './storage'
@@ -83,6 +90,49 @@ describe('legacy saves', () => {
   it('keeps a cover id whose type went missing, instead of dropping the art', () => {
     const song = normalizeSong({ ...newSong({ title: 'Art' }), cover: { id: 'cover-1' } } as Song)
     expect(song.cover).toEqual({ id: 'cover-1', type: 'image/jpeg' })
+  })
+})
+
+describe('beat location', () => {
+  it('reads a mark as the account, a failure as not sent, and neither as this device', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: memoryStorage(),
+      configurable: true,
+    })
+    try {
+      expect(beatLocation('beat-1')).toBe('device')
+      beginBeatUpload('beat-1')
+      expect(beatLocation('beat-1')).toBe('sending')
+      endBeatUpload('beat-1')
+
+      recordBeatUploadFailure('beat-1', 'the connection dropped', false)
+      expect(beatLocation('beat-1')).toBe('failed')
+      expect(beatUploadParked('beat-1')).toBe(false)
+      // A second soft failure parks it: from there only Retry moves it again.
+      recordBeatUploadFailure('beat-1', 'the connection dropped', false)
+      expect(beatUploadParked('beat-1')).toBe(true)
+
+      // Reaching the account is what ends the failure.
+      markBeatUploaded('beat-1')
+      expect(beatLocation('beat-1')).toBe('account')
+      expect(beatUploadFailure('beat-1')).toBeNull()
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+  })
+
+  it('parks a refusal no retry can fix on its first attempt', () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: memoryStorage(),
+      configurable: true,
+    })
+    try {
+      recordBeatUploadFailure('beat-2', 'the “beats” bucket isn’t set up yet', true)
+      expect(beatUploadParked('beat-2')).toBe(true)
+      expect(beatLocation('beat-2')).toBe('failed')
+    } finally {
+      Reflect.deleteProperty(globalThis, 'localStorage')
+    }
   })
 })
 

@@ -90,7 +90,10 @@ export interface FileSyncDeps {
    * side remembers this between sessions; a cover is cheap enough not to.
    */
   isKnown?: (id: string) => boolean
-  /** Records a successful upload so the next visit can skip it. */
+  /**
+   * Records that the account holds this file — because it was just uploaded, or
+   * just downloaded from there — so a later visit does not send it back up.
+   */
   remember?: (id: string) => void
   /**
    * The upload lifecycle, so a take list can say "Sending…" while it happens and
@@ -272,9 +275,11 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
         active: (song) => !song.deletedAt && !song.purgedAt,
         path: beatPath,
         isPath: isBeatPath,
-        // Like a take, the audio is fetched when someone presses play: opening a
-        // song should not download megabytes nobody asked to hear.
-        pull: false,
+        // Unlike a take, the beat is what the record plays against and what the
+        // lyrics are timed to, so every device wants it before the first tap.
+        // A beat picked on another device comes down with the next pass instead
+        // of waiting for play, which leaves the song playable offline.
+        pull: true,
         setupMessage: BEAT_SETUP_MESSAGE,
       }
     : null
@@ -420,8 +425,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
           continue
         }
 
-        // Audio is not pulled here: playing it fetches it, which is when it is
-        // worth the bandwidth. Art is small enough to come down with the song.
+        // Takes are left alone: their audio is long, and playing it is when it is
+        // worth the bandwidth. Art and beats are what a song opens with, so they
+        // come down with it.
         if (!pull || !group.pull) continue
         try {
           const blob = await files.download(supabase, song, id)
@@ -431,6 +437,9 @@ export function createSyncEngine(deps: SyncDeps): SyncEngine {
             continue
           }
           await files.write(id, blob)
+          // The account has this audio, so a device that arrived at it this way
+          // must not send it back up on its next visit.
+          files.remember?.(id)
           state.known.add(key)
           state.deferred.delete(key)
         } catch (error) {

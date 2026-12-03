@@ -3,13 +3,31 @@ import { ExternalLink, Music2, Pause, Play, Plus } from 'lucide-react'
 import type { Song } from '../types'
 import { beatProviderLabel } from '../lib/beatSources'
 import { beatAudioFor, beatSource } from '../lib/beatAudio'
+import type { BeatLocation } from '../lib/storage'
+
+/**
+ * Where a file beat lives, so a writer can tell why another device cannot hear
+ * it: only here, on its way to the account, in the account, or refused.
+ */
+export interface BeatBarSync {
+  state: BeatLocation
+  reason?: string
+  onRetry: () => void
+}
+
+const SYNC_LABEL: Record<BeatBarSync['state'], string> = {
+  account: 'in your account',
+  device: 'this device only',
+  sending: 'sending to your account…',
+  failed: 'not sent',
+}
 
 /**
  * The beat the song was written to. A linked beat opens where it lives (the
  * producer's page, the video); a beat that was chosen as a file plays here, from
- * this browser's store, because it never travelled with the song.
+ * this browser's store, and syncs to the account with the song.
  */
-export default function BeatBar({ song, onEdit, onPlay }: { song: Song; onEdit: () => void; onPlay?: () => void }) {
+export default function BeatBar({ song, onEdit, onPlay, sync }: { song: Song; onEdit: () => void; onPlay?: () => void; sync?: BeatBarSync }) {
   const beat = song.beat
   const file = beat?.provider === 'file' ? beat.file : undefined
   const link = beat && beat.provider !== 'file' ? beat.url : undefined
@@ -99,6 +117,26 @@ export default function BeatBar({ song, onEdit, onPlay }: { song: Song; onEdit: 
                   ? 'audio not available here'
                   : 'not on this device — tap to load it'}
             </span>
+          )}
+          {sync && (
+            <span
+              className={sync.state === 'failed' ? 'beat-sync is-failed' : 'beat-sync'}
+              title={
+                sync.state === 'device'
+                  ? 'Other devices get the beat once it is in your account'
+                  : sync.state === 'account'
+                    ? 'Every signed-in device can play this beat'
+                    : undefined
+              }
+            >
+              {SYNC_LABEL[sync.state]}
+              {sync.state === 'failed' && sync.reason ? ` — ${sync.reason}` : ''}
+            </span>
+          )}
+          {sync?.state === 'failed' && (
+            <button className="beat-retry" onClick={sync.onRetry}>
+              Retry
+            </button>
           )}
         </>
       ) : (

@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { BEATS_BUCKET, beatPath, downloadBeatAudio, isBeatPath, uploadBeatAudio } from './beats'
+import {
+  BEATS_BUCKET,
+  beatPath,
+  beatUploadProblem,
+  downloadBeatAudio,
+  isBeatPath,
+  uploadBeatAudio,
+} from './beats'
 
 function clientWith(storage: Record<string, unknown>) {
   const from = vi.fn((bucket: string) => {
@@ -19,6 +26,42 @@ describe('beat object paths', () => {
     expect(isBeatPath('song-1/beat-1')).toBe(true)
     expect(isBeatPath('beat-1')).toBe(false)
     expect(isBeatPath('song-1/beat-1/extra')).toBe(false)
+  })
+})
+
+describe('beat upload failures', () => {
+  it('names a missing bucket, which no retry can fix', () => {
+    expect(beatUploadProblem({ message: 'Bucket not found', statusCode: '404' })).toEqual({
+      reason: 'the “beats” bucket isn’t set up yet',
+      permanent: true,
+    })
+  })
+
+  it('names a file over the bucket cap', () => {
+    const problem = beatUploadProblem({ message: 'Payload too large', statusCode: '413' })
+    expect(problem.permanent).toBe(true)
+    expect(problem.reason).toContain('40 MB')
+  })
+
+  it('names a policy refusal as this account not being allowed to add beats', () => {
+    expect(beatUploadProblem({ message: 'new row violates row-level security policy' })).toEqual({
+      reason: 'this account can’t add beats to the song',
+      permanent: true,
+    })
+  })
+
+  it('treats a dropped connection as worth the Retry button', () => {
+    expect(beatUploadProblem(new TypeError('Failed to fetch'))).toEqual({
+      reason: 'the connection dropped',
+      permanent: false,
+    })
+  })
+
+  it('passes any other message through, without calling it permanent', () => {
+    expect(beatUploadProblem({ message: 'Service unavailable' })).toEqual({
+      reason: 'Service unavailable',
+      permanent: false,
+    })
   })
 })
 
