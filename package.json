@@ -5,6 +5,7 @@
   "type": "module",
   "license": "MIT",
   "author": "Flowstate contributors",
+  "homepage": "https://github.com/shido275/flowstate",
   "description": "A free, open-source, local-first songwriting studio.",
   "main": "electron/main.js",
   "engines": {

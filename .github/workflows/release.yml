@@ -471,8 +471,13 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_SONG_PAGE_URL: ${{ vars.VITE_SONG_PAGE_URL }}
-      - name: Build the AppImage and the .deb
-        run: npx electron-builder --linux AppImage deb --publish never
+      # electron-builder shells out to rpmbuild for the .rpm target and fails
+      # outright when it is missing; the runner image does not carry it.
+      - name: Install the rpm tooling
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+
+      - name: Build the AppImage, the .deb and the .rpm
+        run: npx electron-builder --linux AppImage deb rpm --publish never
 
       - uses: actions/upload-artifact@v7
         with:
@@ -480,6 +485,7 @@ jobs:
           path: |
             release/*.AppImage
             release/*.deb
+            release/*.rpm
           if-no-files-found: error
 
       - name: Add the Linux hashes to the release checksums
@@ -489,9 +495,9 @@ jobs:
         run: |
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --pattern SHA256SUMS.txt --clobber -D .
-          grep -vE '  Flowstate-.*\.(AppImage|deb)$' SHA256SUMS.txt > SHA256SUMS.tmp || true
+          grep -vE '  Flowstate-.*\.(AppImage|deb|rpm)$' SHA256SUMS.txt > SHA256SUMS.tmp || true
           mv SHA256SUMS.tmp SHA256SUMS.txt
-          (cd release && sha256sum *.AppImage *.deb) >> SHA256SUMS.txt
+          (cd release && sha256sum *.AppImage *.deb *.rpm) >> SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - uses: softprops/action-gh-release@v3
@@ -501,6 +507,7 @@ jobs:
           files: |
             release/*.AppImage
             release/*.deb
+            release/*.rpm
             SHA256SUMS.txt
 
   # iOS needs Xcode, which exists only on a macOS runner, and an installable .ipa

@@ -54,15 +54,19 @@ mac:
   extendInfo:
     NSMicrophoneUsageDescription: Flowstate records vocal takes from your microphone.
 
-# Linux ships as an AppImage (one file, no install step) and a .deb (menu entry,
-# apt-integrated). Neither format has a signing authority to verify against, so
-# the hash in SHA256SUMS.txt is what tells a download apart.
+# Linux ships as an AppImage (one file, no install step), a .deb (menu entry,
+# apt-integrated) and a .rpm (the same for Fedora and openSUSE). None of the
+# three has a signing authority to verify against, so the hash in SHA256SUMS.txt
+# is what tells a download apart.
 linux:
   target:
     - target: AppImage
       arch:
         - x64
     - target: deb
+      arch:
+        - x64
+    - target: rpm
       arch:
         - x64
   category: AudioVideo
@@ -74,6 +78,12 @@ linux:
 deb:
   # A .deb cannot be installed without one; this is the project's public address.
   maintainer: Flowstate contributors <shido275@users.noreply.github.com>
+
+rpm:
+  # Same address for the package's Packager field, and no dependency list: the
+  # Electron app carries its own runtime, so a bare libc is all it needs.
+  maintainer: Flowstate contributors <shido275@users.noreply.github.com>
+  vendor: Flowstate contributors
 
 nsis:
   oneClick: false
