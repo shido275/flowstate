@@ -172,9 +172,22 @@ function publishedSong(slug: string): Promise<PublishedSong | null> {
   return rpc<PublishedSong>('public_song', { p_slug: slug })
 }
 
-/** Title and artist for a live invite token; `public_invite` returns nothing else. */
+/** Title, artist and role for a live invite token; `public_invite` returns nothing else. */
 function inviteSong(token: string): Promise<InviteSong | null> {
   return rpc<InviteSong>('public_invite', { p_token: token })
+}
+
+/**
+ * `public_invite` takes a `uuid`, so a token of any other shape can never name a
+ * row: PostgREST rejects it with 400 (22P02) before the query runs. That is a
+ * link that is wrong, not an outage, and answering 500 would both hide the
+ * dead link and let a mistyped address look transient. Tokens are minted by
+ * `gen_random_uuid()`, so this is the exact shape that can match one.
+ */
+const INVITE_TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isInviteToken(token: string): boolean {
+  return INVITE_TOKEN.test(token)
 }
 
 /**
@@ -202,7 +215,10 @@ async function previewImage(app: string, slug: string, title: string): Promise<P
  * where the token is handed over, and it is not something a crawler quotes.
  */
 async function invitePage(app: string, token: string): Promise<Response> {
-  if (!token) return notFound(app)
+  // A token that is not a uuid, or not there at all, names nothing; asking the
+  // database for it would only earn a parse error. The reader gets the dead-link
+  // page, and a real failure to reach the database still answers 500 below.
+  if (!isInviteToken(token)) return notFound(app)
 
   let invite: InviteSong | null
   try {
