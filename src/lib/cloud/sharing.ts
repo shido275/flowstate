@@ -22,14 +22,17 @@ function rows<T>(data: unknown): T[] {
 }
 
 /**
- * The base of the deployed `song-page` Edge Function, and the only thing that
- * decides whether links carry per-song preview tags.
+ * The base of the deployed preview host, and the only thing that decides whether
+ * links carry per-song preview tags. That host is `preview-worker`, which serves
+ * the `song-page` function's HTML as `text/html` — Supabase's Edge Runtime
+ * answers an HTML body as `text/plain` with a sandboxing CSP, so the function
+ * alone cannot unfurl — and `…/<slug>` and `…/invite/<token>` are its paths.
  *
- * `VITE_SUPABASE_URL` says where the database is, not that its functions are
- * deployed — inferring the preview address from it made every build hand out a
+ * `VITE_SUPABASE_URL` says where the database is, not that anything is deployed
+ * behind it — inferring the preview address from it made every build hand out a
  * 404 until the function shipped. So the address is opt-in: set
- * `VITE_SONG_PAGE_URL` only once the function is live. A value that is not an
- * http(s) address is ignored rather than pasted into a link.
+ * `VITE_SONG_PAGE_URL` only once the host answers with `text/html`. A value that
+ * is not an http(s) address is ignored rather than pasted into a link.
  */
 export function previewBase(): string | null {
   const configured = (import.meta.env.VITE_SONG_PAGE_URL as string | undefined)?.trim()

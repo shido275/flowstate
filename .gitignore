@@ -17,6 +17,9 @@ flatpak-build
 flatpak-repo
 .flatpak-builder
 
+# The preview Worker is bundled before it is deployed; the source stays here.
+preview-worker/dist
+
 # Capacitor copies the built renderer into the native projects on `cap sync`.
 ios/App/App/public
 ios/App/App/capacitor.config.json
@@ -24,3 +27,4 @@ ios/App/Pods
 ios/App/build
 ios/DerivedData
 xcuserdata
+/freebuff-sites-build/

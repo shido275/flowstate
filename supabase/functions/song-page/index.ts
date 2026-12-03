@@ -11,6 +11,12 @@
  * bucket) and the site-wide `og.png` when it did not. A browser is then handed
  * to the app's reader; a crawler only ever reads the tags.
  *
+ * Supabase's Edge Runtime answers an HTML body as `text/plain` with a
+ * sandboxing CSP, for browsers and crawlers alike, so this page cannot unfurl as
+ * served from here. `preview-worker/` fetches it and answers with headers it
+ * owns; this function stays the only renderer, and the Worker only re-addresses
+ * the page and sets its content type.
+ *
  * `APP_ORIGIN` is required. The function runs on the Supabase origin, so it
  * cannot infer where the app is served, and a built-in default would send a
  * fork's readers — and its fallback image — to whoever wrote the default. Set it
