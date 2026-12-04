@@ -105,6 +105,17 @@ input, textarea, select { outline: none; }
 
 h1, h2, h3, h4 { margin: 0; font-weight: 500; }
 
+/* One ring for everyone who uses a keyboard, rather than each control keeping
+   its own idea of focus. A pointer never sees it. */
+button:focus-visible, a:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 72%, transparent);
+  outline-offset: 2px;
+}
+
+html { -webkit-tap-highlight-color: transparent; }
+body { overscroll-behavior-y: contain; }
+
 .eyebrow {
   display: block;
   font-size: 10.5px;
@@ -114,7 +125,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 500; }
   color: var(--muted);
 }
 
-.wave-mark { width: 100%; height: 100%; fill: currentColor; display: block; }
+.wave-mark { width: 100%; height: 100%; display: block; }
 
 
 /* ============================== buttons ============================== */
@@ -2085,3 +2096,43 @@ button.beat-bar.is-empty:hover { color: var(--ink); border-color: var(--accent);
   .public-line { font-size: 17px; }
   .public-foot { flex-direction: column; align-items: flex-start; }
 }
+
+/* ============================ launch veil ============================ */
+/* The first moment of a phone launch: the mark settles onto the paper, the
+   name follows it, and the veil lifts away. A wide screen never sees it, and
+   neither does anyone who asked for less motion. */
+.launch-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(620px 420px at 50% 42%, color-mix(in srgb, var(--teal) 8%, transparent), transparent 72%),
+    var(--bg);
+}
+.launch-veil.is-lifting { animation: launchLift 0.42s ease forwards; pointer-events: none; }
+.launch-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+  animation: launchMark 0.7s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+.launch-wave { width: 46px; height: 26px; color: var(--teal); }
+.launch-word {
+  font-family: var(--serif);
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+  animation: launchWord 0.5s ease 0.16s both;
+}
+@keyframes launchMark { from { opacity: 0; transform: translateY(10px) scale(0.94); } }
+@keyframes launchWord { from { opacity: 0; transform: translateY(6px); } }
+@keyframes launchLift { to { opacity: 0; visibility: hidden; } }
+@media (min-width: 821px) { .launch-veil { display: none; } }
+@media (prefers-reduced-motion: reduce) { .launch-veil { display: none; } }
+
+/* Counts and dates that change as you write should not shift the line they sit
+   on, so the numbers keep a fixed width. */
+.song-meta, .card-foot { font-variant-numeric: tabular-nums; }

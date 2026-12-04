@@ -31,6 +31,7 @@ import { songTime } from './lib/cloud/sync'
 import { useCloudSync } from './lib/cloud/useCloudSync'
 import Home from './components/Home'
 import Editor from './components/Editor'
+import LaunchScreen from './components/LaunchScreen'
 
 type Route = { name: 'home' } | { name: 'song'; id: string }
 
@@ -731,6 +732,7 @@ export default function App() {
 
   return (
     <>
+      <LaunchScreen />
       {activeSong ? (
         <Editor
           song={activeSong}

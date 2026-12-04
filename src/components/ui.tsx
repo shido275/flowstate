@@ -334,7 +334,13 @@ export function SyllableGlyph({ count, active = false }: { count: number; active
 export function WaveMark({ className = '' }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 18" className={`wave-mark ${className}`} aria-hidden>
-      <path d="M0 7.5c4.8-6.6 9.6-6.6 14.4 0s9.6 6.6 14.4 0v5.2c-4.8 6.6-9.6 6.6-14.4 0S4.8 6.1 0 12.7z" />
+      <path
+        d="M5.4 9c3.4-6.4 7.2-6.4 10.6 0s7.2 6.4 10.6 0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
     </svg>
   )
 }
