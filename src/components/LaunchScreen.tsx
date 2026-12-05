@@ -13,8 +13,8 @@ import { WaveMark } from './ui'
  * `TOTAL_MS` has to match that block (2.2s hold + 1s dissolve).
  */
 const TOTAL_MS = 3200
-const LETTER_BASE_MS = 700
-const LETTER_STEP_MS = 42
+const LETTER_BASE_MS = 780
+const LETTER_STEP_MS = 44
 const WORD = 'Flowstate'
 
 /**

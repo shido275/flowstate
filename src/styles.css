@@ -2132,12 +2132,18 @@ button.beat-bar.is-empty:hover { color: var(--ink); border-color: var(--accent);
   animation: launchMarkOut 0.8s cubic-bezier(0.4, 0, 0.2, 1) 2.1s forwards;
 }
 
+/* The wave gets a layer of its own: the dash has to repaint, and inside the
+   full-screen veil layer that repaint competes with the app still starting up
+   behind it. Held in a 46×26 box it stays cheap, and the slight grow gives the
+   draw something to travel with besides its own tip. */
 .launch-wave {
   position: relative;
   display: block;
   width: 46px;
   height: 26px;
   color: var(--teal);
+  transform: translateZ(0) scale(0.94);
+  animation: launchWaveGrow 1.5s cubic-bezier(0.33, 0, 0.2, 1) 0.15s forwards;
 }
 /* A breath of teal behind the stroke, swelling once and settling into a faint
    glow rather than disappearing. */
@@ -2153,21 +2159,22 @@ button.beat-bar.is-empty:hover { color: var(--ink); border-color: var(--accent);
   background: radial-gradient(circle, color-mix(in srgb, var(--teal) 22%, transparent) 0%, transparent 62%);
   opacity: 0;
   transform: scale(0.6);
-  animation: launchHalo 1.7s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+  animation: launchHalo 1.9s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
   pointer-events: none;
 }
 /* The mark's own path writes itself, left to right. The path carries
    pathLength="1", so the dash is one whole path whatever its real geometry —
-   the draw ends exactly at the last pixel instead of stalling short. A round
-   cap on a zero-length dash still paints a dot, so the stroke fades up as it
-   starts moving rather than sitting there as a speck before the draw. */
+   the draw ends exactly at the last pixel instead of stalling short. The draw
+   is slow and eases in and out, so the tip never jumps between crests; the
+   stroke fades up over its first beat, which hides the dot a round cap paints
+   on a zero-length dash before there is any line to see. */
 .launch-wave path {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   opacity: 0;
   animation:
-    launchWave 1.15s cubic-bezier(0.42, 0, 0.2, 1) 0.18s forwards,
-    launchStrokeIn 0.24s ease-out 0.18s forwards;
+    launchWave 1.5s cubic-bezier(0.33, 0, 0.2, 1) 0.15s forwards,
+    launchStrokeIn 0.4s ease-out 0.15s forwards;
 }
 .launch-word {
   display: flex;
@@ -2184,13 +2191,14 @@ button.beat-bar.is-empty:hover { color: var(--ink); border-color: var(--accent);
   animation: launchLetter 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: opacity, transform;
 }
+@keyframes launchWaveGrow { to { transform: translateZ(0) scale(1); } }
 @keyframes launchMarkOut { to { opacity: 0; transform: translateY(-10px); } }
 @keyframes launchWave { to { stroke-dashoffset: 0; } }
 @keyframes launchStrokeIn { to { opacity: 1; } }
 @keyframes launchHalo {
   0% { opacity: 0; transform: scale(0.6); }
   50% { opacity: 1; }
-  100% { opacity: 0.22; transform: scale(1); }
+  100% { opacity: 0.26; transform: scale(1.06); }
 }
 @keyframes launchLetter { to { opacity: 1; transform: none; } }
 @keyframes launchVeilOut { to { opacity: 0; } }
