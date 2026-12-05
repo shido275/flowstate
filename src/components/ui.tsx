@@ -340,6 +340,7 @@ export function WaveMark({ className = '' }: { className?: string }) {
         stroke="currentColor"
         strokeWidth="3.2"
         strokeLinecap="round"
+        pathLength={1}
       />
     </svg>
   )

@@ -3,14 +3,16 @@ import { WaveMark } from './ui'
 
 /**
  * The shape of the phone launch, in one place so the component and its CSS stay
- * in step: the stroke draws itself, the wordmark follows letter by letter, and
- * then the veil lifts off the page. `HOLD_MS` is when the lift starts (the last
- * letter lands just before it) and `FADE_MS` is how long that lift takes.
+ * in step: the stroke draws itself, the wordmark follows letter by letter, the
+ * pair holds for a breath, and then the veil lifts away as the page rises in.
+ * `HOLD_MS` is when the lift starts (the last letter has landed by then) and
+ * `FADE_MS` is how long that lift takes. Both also appear as durations in the
+ * launch block of styles.css; change them together.
  */
-const HOLD_MS = 1240
-const FADE_MS = 560
-const LETTER_BASE_MS = 330
-const LETTER_STEP_MS = 26
+const HOLD_MS = 1750
+const FADE_MS = 850
+const LETTER_BASE_MS = 560
+const LETTER_STEP_MS = 30
 const WORD = 'Flowstate'
 
 /**
