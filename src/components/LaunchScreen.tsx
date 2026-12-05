@@ -2,44 +2,40 @@ import { useEffect, useState } from 'react'
 import { WaveMark } from './ui'
 
 /**
- * The shape of the phone launch, in one place so the component and its CSS stay
- * in step: the stroke draws itself, the wordmark follows letter by letter, the
- * pair holds for a breath, and then the veil lifts away as the page rises in.
- * `HOLD_MS` is when the lift starts (the last letter has landed by then) and
- * `FADE_MS` is how long that lift takes. Both also appear as durations in the
- * launch block of styles.css; change them together.
+ * The phone launch, in three overlapping moves: the wave draws itself onto the
+ * paper over a soft halo, the wordmark follows letter by letter, the pair holds
+ * for a breath, and then the mark and the veil dissolve as the page rises in.
+ *
+ * The timeline itself lives in the launch block of styles.css, so it runs on
+ * the browser's animation clock rather than on React state: a re-render that
+ * landed mid-animation could stall a frame and show up as a stutter. This
+ * component only unmounts the veil once its last frame has played, so
+ * `TOTAL_MS` has to match that block (2.2s hold + 1s dissolve).
  */
-const HOLD_MS = 1750
-const FADE_MS = 850
-const LETTER_BASE_MS = 560
-const LETTER_STEP_MS = 30
+const TOTAL_MS = 3200
+const LETTER_BASE_MS = 700
+const LETTER_STEP_MS = 42
 const WORD = 'Flowstate'
 
 /**
  * The cold-start veil on a phone: the wave draws itself onto the paper, the
- * name rises behind it, the whole thing breathes once, and then it lifts away
- * as the page settles in underneath. Only a phone-sized screen sees it, only on
+ * name rises behind it, the pair breathes once, and then it dissolves away as
+ * the page settles in underneath. Only a phone-sized screen sees it, only on
  * the first mount of a visit, and never when the person asked for less motion.
  */
 export default function LaunchScreen() {
-  const [phase, setPhase] = useState<'hold' | 'lift' | 'done'>(() => (wanted() ? 'hold' : 'done'))
+  const [visible, setVisible] = useState(wanted)
 
   useEffect(() => {
-    if (phase !== 'hold') return
-    const timer = window.setTimeout(() => setPhase('lift'), HOLD_MS)
+    if (!visible) return
+    const timer = window.setTimeout(() => setVisible(false), TOTAL_MS)
     return () => window.clearTimeout(timer)
-  }, [phase])
+  }, [visible])
 
-  useEffect(() => {
-    if (phase !== 'lift') return
-    const timer = window.setTimeout(() => setPhase('done'), FADE_MS)
-    return () => window.clearTimeout(timer)
-  }, [phase])
-
-  if (phase === 'done') return null
+  if (!visible) return null
 
   return (
-    <div className={`launch-veil${phase === 'lift' ? ' is-lifting' : ''}`} aria-hidden="true">
+    <div className="launch-veil" aria-hidden="true">
       <div className="launch-mark">
         <span className="launch-wave">
           <WaveMark />

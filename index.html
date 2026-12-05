@@ -6,6 +6,23 @@
     <meta name="theme-color" content="#f7f3ec" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#17171c" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
+    <!-- The saved theme has to be on <html> before the first frame. React sets
+         it after mount, and waiting for that paints a light launch that snaps
+         dark halfway through the animation on a dark device. A published song
+         page follows the reader's system preference instead, so leave it out. -->
+    <script>
+      try {
+        if (!/^#\/s\//.test(window.location.hash)) {
+          var saved = JSON.parse(localStorage.getItem('flowstate.state.v1') || 'null')
+          var theme = (saved && saved.settings && saved.settings.theme) || 'system'
+          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          var dark = theme === 'dark' || (theme !== 'light' && prefersDark)
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+        }
+      } catch (error) {
+        // Private mode, blocked storage, no matchMedia: the CSS default is fine.
+      }
+    </script>
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="manifest" href="./manifest.webmanifest" />
