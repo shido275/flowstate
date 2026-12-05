@@ -2098,40 +2098,113 @@ button.beat-bar.is-empty:hover { color: var(--ink); border-color: var(--accent);
 }
 
 /* ============================ launch veil ============================ */
-/* The first moment of a phone launch: the mark settles onto the paper, the
-   name follows it, and the veil lifts away. A wide screen never sees it, and
-   neither does anyone who asked for less motion. */
+/* The first moment of a phone launch, in three moves that overlap rather than
+   queue: the wave draws itself onto the paper over a soft halo, the wordmark
+   rises letter by letter behind it, and then the veil lifts while the page
+   underneath settles in. Timings live in LaunchScreen.tsx (1.24s hold, 0.56s
+   lift); nothing here changes layout or paint outside transform, opacity and a
+   single stroke offset, so the whole thing stays on the compositor. A wide
+   screen never sees it, and neither does anyone who asked for less motion. */
 .launch-veil {
   position: fixed;
   inset: 0;
   z-index: 300;
   display: grid;
   place-items: center;
+  transform-origin: 50% 45%;
+  will-change: opacity, transform;
   background:
-    radial-gradient(620px 420px at 50% 42%, color-mix(in srgb, var(--teal) 8%, transparent), transparent 72%),
+    radial-gradient(620px 420px at 50% 44%, color-mix(in srgb, var(--teal) 7%, transparent), transparent 74%),
     var(--bg);
 }
-.launch-veil.is-lifting { animation: launchLift 0.42s ease forwards; pointer-events: none; }
+.launch-veil.is-lifting {
+  animation: launchLift 0.56s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+/* The page arrives as the veil leaves, not after it: a short rise out of a
+   slightly smaller frame, so the hand-off reads as one movement. The keyframes
+   end at the page's own resting state, so dropping this rule is invisible. */
+.launch-veil ~ .page { animation: launchArrive 0.62s cubic-bezier(0.22, 1, 0.36, 1) 1.08s both; }
 .launch-mark {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 13px;
-  animation: launchMark 0.7s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+  gap: 15px;
+  animation: launchMark 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.launch-wave { width: 46px; height: 26px; color: var(--teal); }
+.launch-veil.is-lifting .launch-mark {
+  animation: launchMarkOut 0.44s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.launch-wave {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 26px;
+  color: var(--teal);
+}
+/* A breath of teal behind the stroke, swelling once and settling into a faint
+   glow rather than disappearing. */
+.launch-wave::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 152px;
+  height: 152px;
+  margin: -76px 0 0 -76px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--teal) 22%, transparent) 0%, transparent 62%);
+  opacity: 0;
+  transform: scale(0.55);
+  animation: launchHalo 1.02s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both;
+  pointer-events: none;
+}
+/* The mark's own path writes itself, left to right. A round cap on a
+   zero-length dash still paints a dot, so the stroke fades up as it starts
+   moving rather than sitting there as a speck before the draw. */
+.launch-wave path {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  opacity: 0;
+  animation:
+    launchWave 0.85s cubic-bezier(0.65, 0, 0.35, 1) 0.1s forwards,
+    launchStrokeIn 0.16s ease-out 0.1s forwards;
+}
 .launch-word {
+  display: flex;
   font-family: var(--serif);
-  font-size: 20px;
-  letter-spacing: 0.02em;
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
   color: var(--ink-soft);
-  animation: launchWord 0.5s ease 0.16s both;
 }
-@keyframes launchMark { from { opacity: 0; transform: translateY(10px) scale(0.94); } }
-@keyframes launchWord { from { opacity: 0; transform: translateY(6px); } }
-@keyframes launchLift { to { opacity: 0; visibility: hidden; } }
+.launch-word span {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(9px);
+  animation: launchLetter 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: opacity, transform;
+}
+@keyframes launchMark { from { opacity: 0; transform: translateY(12px) scale(0.92); } }
+@keyframes launchMarkOut { to { opacity: 0; transform: translateY(-8px) scale(1.05); } }
+@keyframes launchWave { to { stroke-dashoffset: 0; } }
+@keyframes launchStrokeIn { to { opacity: 1; } }
+@keyframes launchHalo {
+  0% { opacity: 0; transform: scale(0.55); }
+  45% { opacity: 1; }
+  100% { opacity: 0.24; transform: scale(1); }
+}
+@keyframes launchLetter { to { opacity: 1; transform: none; } }
+@keyframes launchLift {
+  to { opacity: 0; transform: scale(1.035); visibility: hidden; }
+}
+@keyframes launchArrive { from { opacity: 0; transform: translateY(14px) scale(0.988); } }
 @media (min-width: 821px) { .launch-veil { display: none; } }
-@media (prefers-reduced-motion: reduce) { .launch-veil { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .launch-veil { display: none; }
+  .launch-veil ~ .page { animation: none; }
+}
 
 /* Counts and dates that change as you write should not shift the line they sit
    on, so the numbers keep a fixed width. */

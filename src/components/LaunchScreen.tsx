@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react'
 import { WaveMark } from './ui'
 
-/** How long the mark rests on the paper before the veil lifts. */
-const HOLD_MS = 780
-/** The veil's own fade, matching `launchLift` in styles.css. */
-const FADE_MS = 420
+/**
+ * The shape of the phone launch, in one place so the component and its CSS stay
+ * in step: the stroke draws itself, the wordmark follows letter by letter, and
+ * then the veil lifts off the page. `HOLD_MS` is when the lift starts (the last
+ * letter lands just before it) and `FADE_MS` is how long that lift takes.
+ */
+const HOLD_MS = 1240
+const FADE_MS = 560
+const LETTER_BASE_MS = 330
+const LETTER_STEP_MS = 26
+const WORD = 'Flowstate'
 
 /**
- * The cold-start veil on a phone: the mark settles onto the paper, the name
- * follows it, and then the whole thing lifts away from the page underneath.
- * Only a phone-sized screen sees it, only on the first mount of a visit, and
- * never when the person asked for less motion.
+ * The cold-start veil on a phone: the wave draws itself onto the paper, the
+ * name rises behind it, the whole thing breathes once, and then it lifts away
+ * as the page settles in underneath. Only a phone-sized screen sees it, only on
+ * the first mount of a visit, and never when the person asked for less motion.
  */
 export default function LaunchScreen() {
   const [phase, setPhase] = useState<'hold' | 'lift' | 'done'>(() => (wanted() ? 'hold' : 'done'))
@@ -35,7 +42,16 @@ export default function LaunchScreen() {
         <span className="launch-wave">
           <WaveMark />
         </span>
-        <span className="launch-word">Flowstate</span>
+        <span className="launch-word">
+          {Array.from(WORD).map((letter, index) => (
+            <span
+              key={`${letter}-${index}`}
+              style={{ animationDelay: `${LETTER_BASE_MS + index * LETTER_STEP_MS}ms` }}
+            >
+              {letter}
+            </span>
+          ))}
+        </span>
       </div>
     </div>
   )
