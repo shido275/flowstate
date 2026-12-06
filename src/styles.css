@@ -1506,8 +1506,13 @@ kbd {
   .song-title-input { font-size: 34px; }
   .editor-actions .icon-btn { width: 37px; height: 37px; }
   .section-actions { opacity: 1; }
-  .line { grid-template-columns: minmax(0, 1fr) 42px; }
+  /* A narrow editor still has the bar's grip, so the row keeps three pieces:
+     handle, the line being written, and the meter. The bar number is the part
+     that goes, which is what it did before the handle existed. */
+  .line { grid-template-columns: 18px minmax(0, 1fr) 42px; }
   .line-index { display: none; }
+  .line-grip { margin-top: 9px; height: 26px; opacity: 0.32; }
+  .line-grip:hover, .line.is-active .line-grip { opacity: 0.72; }
   .line-tools { opacity: 1; }
   .add-bar-link { opacity: 1; margin-left: 0; }
   .tools-sheet { height: 92dvh; max-height: 92dvh; }
