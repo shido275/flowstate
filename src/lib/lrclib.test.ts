@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { sha256Block, sha256Hex, sha256Scratch, sha256Words } from './sha256'
 import {
-  LRCLIB_API, publishLyrics, publishProblem, requestChallenge, solveChallenge, type PublishInput,
+  LRCLIB_API, publishEndpoint, publishLyrics, publishProblem, requestChallenge, solveChallenge, type PublishInput,
 } from './lrclib'
 import { nonceFor, searchNonce, targetWords, underTarget } from './lrclibPow'
 import { buildLrc, lrcStamp, parseLrc, plainFromPoints, spreadByTempo, trackSeconds } from './lrc'
@@ -245,6 +245,12 @@ describe('lrclib', () => {
     await expect(solveChallenge('p', 'zz')).rejects.toThrow('cannot read')
   })
 
+  it('publishes through the relay the build was given, and directly without one', () => {
+    expect(publishEndpoint('https://previews.example/')).toBe('https://previews.example/lrclib/publish')
+    expect(publishEndpoint('')).toBe(`${LRCLIB_API}/publish`)
+    expect(publishEndpoint('not a url')).toBe(`${LRCLIB_API}/publish`)
+  })
+
   it('sends the token and the lyrics to /publish', async () => {
     const calls: { url: string; init: RequestInit }[] = []
     const fetchImpl = (async (url: string, init: RequestInit) => {
@@ -255,7 +261,7 @@ describe('lrclib', () => {
       return new Response('{}', { status: 201 })
     }) as unknown as typeof fetch
 
-    await publishLyrics(publishInput, { fetchImpl, batch: 64 })
+    await publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl: '' })
     expect(calls).toHaveLength(2)
     expect(calls[0].url).toBe(`${LRCLIB_API}/request-challenge`)
     expect(calls[1].url).toBe(`${LRCLIB_API}/publish`)
@@ -271,6 +277,35 @@ describe('lrclib', () => {
     })
   })
 
+  it('sends the token through the relay when the build was given one', async () => {
+    const calls: { url: string; init: RequestInit }[] = []
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init })
+      if (url.endsWith('/request-challenge')) {
+        return new Response(JSON.stringify({ prefix: 'abc', target: 'f'.repeat(64) }), { status: 200 })
+      }
+      return new Response('{}', { status: 201 })
+    }) as unknown as typeof fetch
+
+    await publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl: 'https://previews.example/' })
+    // Only the hop changes: the token the tab solved is the one that is sent.
+    expect(calls[1].url).toBe('https://previews.example/lrclib/publish')
+    const headers = calls[1].init.headers as Record<string, string>
+    expect(headers['X-Publish-Token']).toMatch(/^abc:[0-9a-f]{16}$/)
+  })
+
+  it('names a host that has no relay instead of blaming the network', async () => {
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith('/request-challenge')) {
+        return new Response(JSON.stringify({ prefix: 'abc', target: 'f'.repeat(64) }), { status: 200 })
+      }
+      return new Response('not found', { status: 404 })
+    }) as unknown as typeof fetch
+    await expect(
+      publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl: 'https://previews.example' }),
+    ).rejects.toThrow('not deployed')
+  })
+
   it('turns a refusal into the reason LRCLIB gave', async () => {
     const fetchImpl = (async (url: string) => {
       if (url.endsWith('/request-challenge')) {
@@ -281,7 +316,7 @@ describe('lrclib', () => {
         { status: 400 },
       )
     }) as unknown as typeof fetch
-    await expect(publishLyrics(publishInput, { fetchImpl, batch: 64 })).rejects.toThrow(
+    await expect(publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl: '' })).rejects.toThrow(
       'The provided publish token is incorrect',
     )
   })

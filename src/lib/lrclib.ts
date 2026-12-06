@@ -8,6 +8,14 @@ import { searchNonce, targetWords } from './lrclibPow'
  * `/api/publish` with that token (`prefix:nonce`, the server splitting the token
  * and hashing the halves back together). The search runs in one worker per core,
  * so it finishes in seconds while the tab stays usable.
+ *
+ * The publish itself cannot be a browser request: LRCLIB's CORS allow-list names
+ * `content-type` and `X-User-Agent` but not `X-Publish-Token`, so the preflight
+ * for `/api/publish` is refused and the call never leaves the page. The app's
+ * own host — the same Worker that serves share previews — takes the solved token
+ * and the lyrics and repeats the call without a browser in the way
+ * (`preview-worker/src/index.ts`), which is what `publishEndpoint` finds through
+ * `VITE_SONG_PAGE_URL`.
  */
 export const LRCLIB_API = 'https://lrclib.net/api'
 /** Browsers will not set a User-Agent; LRCLIB reads this header instead. */
@@ -39,6 +47,25 @@ export interface SolveOptions {
 
 export interface PublishOptions extends SolveOptions {
   fetchImpl?: typeof fetch
+  /** Override the relay base; the tests use one, the app reads the env. */
+  relayUrl?: string | null
+}
+
+/**
+ * Where the publish call goes: the relay on the app's own host when the build was
+ * told one, and LRCLIB directly otherwise. Direct works only where CORS does not
+ * apply (the tests, a Node client); every browser refuses it, which is why a
+ * build with no `VITE_SONG_PAGE_URL` says so instead of looking like a network
+ * fault.
+ */
+export function publishEndpoint(relayUrl?: string | null): string {
+  const configured = (
+    relayUrl ?? (import.meta.env?.VITE_SONG_PAGE_URL as string | undefined)
+  )?.trim()
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return `${configured.replace(/\/+$/, '')}/lrclib/publish`
+  }
+  return `${LRCLIB_API}/publish`
 }
 
 export function publishProblem(input: PublishInput): string | null {
@@ -207,11 +234,13 @@ export async function publishLyrics(
   const problem = publishProblem(input)
   if (problem) throw new Error(problem)
   const fetcher = fetchImpl ?? fetch
+  const endpoint = publishEndpoint(opts.relayUrl)
+  const relayed = endpoint !== `${LRCLIB_API}/publish`
   const challenge = await requestChallenge(fetcher)
   const nonce = await solveChallenge(challenge.prefix, challenge.target, opts)
   let res: Response
   try {
-    res = await fetcher(`${LRCLIB_API}/publish`, {
+    res = await fetcher(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -229,7 +258,15 @@ export async function publishLyrics(
       signal: opts.signal,
     })
   } catch {
-    throw new Error('The lyrics could not be sent to LRCLIB.')
+    throw new Error(
+      relayed
+        ? 'The lyrics could not be sent to LRCLIB — the relay did not answer.'
+        : 'LRCLIB refuses the publish token from a browser, and this build has no relay: set VITE_SONG_PAGE_URL.',
+    )
+  }
+  // A host without the relay answers its own 404, which LRCLIB never would.
+  if (res.status === 404 && relayed) {
+    throw new Error('The LRCLIB relay is not deployed on this build\u2019s host.')
   }
   if (!res.ok) throw new Error(await problemFrom(res))
 }
