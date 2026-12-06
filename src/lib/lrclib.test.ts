@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { sha256Block, sha256Hex, sha256Scratch, sha256Words } from './sha256'
 import {
-  LRCLIB_API, publishEndpoint, publishLyrics, publishProblem, requestChallenge, solveChallenge, type PublishInput,
+  LRCLIB_API, PublishError, publishEndpoint, publishFailure, publishLyrics, publishProblem,
+  publishStageTitle, requestChallenge, solveChallenge, type PublishInput,
 } from './lrclib'
 import { nonceFor, searchNonce, targetWords, underTarget } from './lrclibPow'
 import { buildLrc, lrcStamp, parseLrc, plainFromPoints, spreadByTempo, trackSeconds } from './lrc'
@@ -332,5 +333,114 @@ describe('lrclib', () => {
   it('reports a challenge it cannot fetch', async () => {
     const fetchImpl = (async () => new Response('nope', { status: 503 })) as unknown as typeof fetch
     await expect(requestChallenge(fetchImpl)).rejects.toThrow('503')
+  })
+})
+
+// The panel prints one of these per failed publish: on a phone, "it did not
+// work" is useless, so the step has to be named.
+describe('publish failures name the step', () => {
+  const challenge = () =>
+    new Response(JSON.stringify({ prefix: 'abc', target: 'f'.repeat(64) }), { status: 200 })
+
+  async function failureOf(run: Promise<void>): Promise<PublishError> {
+    try {
+      await run
+    } catch (error) {
+      if (error instanceof PublishError) return error
+      throw error
+    }
+    throw new Error('the publish was expected to fail')
+  }
+
+  function refusal(status: number, body: unknown, relayUrl = 'https://previews.example') {
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith('/request-challenge')) return challenge()
+      return new Response(JSON.stringify(body), { status })
+    }) as unknown as typeof fetch
+    return failureOf(publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl }))
+  }
+
+  it('says the relay is not deployed when the host answers 404', async () => {
+    const failure = await refusal(404, { message: 'not found' })
+    expect(failure.stage).toBe('relay')
+    expect(failure.status).toBe(404)
+    expect(failure.problem).toContain('not deployed')
+    expect(failure.hint).toContain('/lrclib/publish')
+  })
+
+  it('says the publish never got past the relay when it answers 502', async () => {
+    const failure = await refusal(502, { message: 'LRCLIB could not be reached just now.' })
+    expect(failure.stage).toBe('relay')
+    expect(failure.problem).toContain('could not pass the publish to LRCLIB')
+    // LRCLIB's own wording comes through, so the reason is not lost.
+    expect(failure.problem).toContain('could not be reached just now')
+  })
+
+  it('calls a refused token a refused token, with what to do about it', async () => {
+    const failure = await refusal(400, {
+      message: 'The provided publish token is incorrect',
+      name: 'IncorrectPublishTokenError',
+    })
+    expect(failure.stage).toBe('lrclib')
+    expect(failure.problem).toContain('rejected the publish token')
+    expect(failure.problem).toContain('IncorrectPublishTokenError')
+    expect(failure.hint).toContain('five minutes')
+  })
+
+  it('blames LRCLIB itself on a server error or a rate limit', async () => {
+    const down = await refusal(503, { message: 'busy', name: 'ServerOverloaded' })
+    expect(down.stage).toBe('lrclib')
+    expect(down.problem).toContain('failing on its side')
+    expect(down.status).toBe(503)
+
+    const limited = await refusal(429, { message: 'Too many requests', name: 'RateLimitExceeded' })
+    expect(limited.stage).toBe('lrclib')
+    expect(limited.hint).toContain('Retry-After')
+  })
+
+  it('puts a validation refusal at LRCLIB, not at the relay', async () => {
+    const failure = await refusal(400, {
+      message: 'duration: must be between 1 and 3600',
+      name: 'ValidationError',
+    })
+    expect(failure.stage).toBe('lrclib')
+    expect(failure.problem).toContain('ValidationError')
+  })
+
+  it('names a missing relay when the build was given none', async () => {
+    // A browser cannot send X-Publish-Token at all: the preflight is refused, so
+    // the fetcher rejects before LRCLIB ever answers.
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith('/request-challenge')) return challenge()
+      throw new TypeError('Failed to fetch')
+    }) as unknown as typeof fetch
+    const failure = await failureOf(
+      publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl: '' }),
+    )
+    expect(failure.stage).toBe('relay')
+    expect(failure.problem).toContain('no publish relay')
+    expect(failure.hint).toContain('CORS')
+  })
+
+  it('puts an LRCLIB that will not hand out a challenge at step 1', async () => {
+    const fetchImpl = (async () => new Response('nope', { status: 503 })) as unknown as typeof fetch
+    const failure = await failureOf(
+      publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl: '' }),
+    )
+    expect(failure.stage).toBe('challenge')
+    expect(failure.status).toBe(503)
+    expect(publishStageTitle(failure.stage)).toContain('step 1')
+  })
+
+  it('reads a non-publish error as an unnamed stop instead of inventing a step', () => {
+    expect(publishFailure(new Error('boom'))).toEqual({ stage: 'unknown', problem: 'boom', hint: '' })
+  })
+
+  it('heads each step so the panel can say where it stopped', () => {
+    expect(publishStageTitle('token')).toContain('step 2')
+    expect(publishStageTitle('relay')).toContain('step 3')
+    expect(publishStageTitle('relay')).toContain('relay')
+    expect(publishStageTitle('lrclib')).toContain('LRCLIB')
+    expect(publishStageTitle('fields')).toContain('Before sending')
   })
 })

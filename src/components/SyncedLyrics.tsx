@@ -4,7 +4,7 @@ import type { Song, Take } from '../types'
 import { uid } from '../types'
 import { BeatEngine } from '../lib/audio'
 import { buildLrc, lrcStamp, plainFromPoints, trackSeconds, type SyncPoint } from '../lib/lrc'
-import { publishLyrics } from '../lib/lrclib'
+import { publishFailure, publishLyrics, publishStageTitle, type PublishFailure } from '../lib/lrclib'
 import { beatAudioFor } from '../lib/beatAudio'
 import { deviceId, getTakeBlob, putTakeBlob, takeLocation } from '../lib/storage'
 import { fetchTakeAudio } from '../lib/cloud/takeAudio'
@@ -65,7 +65,9 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
   const [album, setAlbum] = useState(song.album ?? '')
   const [duration, setDuration] = useState(() => trackSeconds(lines.map((text, i) => ({ at: i * barMs, text })), song.bpm))
   const [publishing, setPublishing] = useState<number | null>(null)
-  const [error, setError] = useState('')
+  // Which hop stopped, not just that something did: on a phone the message has
+  // to say “the relay”, “the token” or “LRCLIB” for the writer to act on it.
+  const [failure, setFailure] = useState<PublishFailure | null>(null)
   // The whole point of a finished song here is timing against the real record, so
   // the panel can play one of the song's full takes — or a file dropped in now,
   // which becomes a take — instead of the beat.
@@ -276,7 +278,7 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
   }, [running])
 
   const publish = async () => {
-    setError('')
+    setFailure(null)
     const controller = new AbortController()
     abortRef.current = controller
     setPublishing(0)
@@ -298,7 +300,9 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
       onNotify('Published to LRCLIB')
       setPublishing(null)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The lyrics did not reach LRCLIB.')
+      // A stop is the writer's own doing, not a failure to explain.
+      if (controller.signal.aborted) onNotify('Publish stopped before LRCLIB answered')
+      else setFailure(publishFailure(err))
       setPublishing(null)
     }
   }
@@ -485,7 +489,13 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
           </div>
         )}
       </div>
-      {error && <p className="lexicon-error">{error}</p>}
+      {failure && (
+        <div className="publish-failure" role="alert">
+          <span className="eyebrow">{publishStageTitle(failure.stage)}</span>
+          <p className="publish-problem">{failure.problem}</p>
+          {failure.hint && <p className="publish-hint">{failure.hint}</p>}
+        </div>
+      )}
     </div>
   )
 }

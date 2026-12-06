@@ -52,6 +52,73 @@ export interface PublishOptions extends SolveOptions {
 }
 
 /**
+ * Which hop a publish stopped on. A writer on a phone cannot read a stack trace,
+ * so the panel names the step: the challenge, the token search, the relay, or
+ * LRCLIB itself. Those are the only places the call can die.
+ */
+export type PublishStage = 'fields' | 'challenge' | 'token' | 'relay' | 'lrclib' | 'unknown'
+
+export interface PublishFailure {
+  stage: PublishStage
+  /** What went wrong, with the status and LRCLIB's own words when it gave some. */
+  problem: string
+  /** The one thing the writer can do about it. */
+  hint: string
+  /** The HTTP status, when a host answered. */
+  status?: number
+}
+
+/** A publish failure that carries the step it stopped on. */
+export class PublishError extends Error implements PublishFailure {
+  readonly stage: PublishStage
+  readonly problem: string
+  readonly hint: string
+  readonly status?: number
+
+  constructor(stage: PublishStage, problem: string, hint: string, status?: number) {
+    super(problem)
+    this.name = 'PublishError'
+    this.stage = stage
+    this.problem = problem
+    this.hint = hint
+    this.status = status
+  }
+}
+
+/** The heading the panel prints above the reason, numbered as the flow runs. */
+export function publishStageTitle(stage: PublishStage): string {
+  switch (stage) {
+    case 'fields':
+      return 'Before sending — the song details'
+    case 'challenge':
+      return 'Stopped at step 1 of 3 — LRCLIB’s challenge'
+    case 'token':
+      return 'Stopped at step 2 of 3 — the token search'
+    case 'relay':
+      return 'Stopped at step 3 of 3 — the relay'
+    case 'lrclib':
+      return 'Stopped at step 3 of 3 — LRCLIB'
+    default:
+      return 'Publish stopped'
+  }
+}
+
+/** Anything thrown by `publishLyrics`, in the shape the panel prints. */
+export function publishFailure(error: unknown): PublishFailure {
+  if (error instanceof PublishError) return error
+  const problem = error instanceof Error ? error.message : String(error ?? '')
+  return { stage: 'unknown', problem: problem || 'The lyrics did not reach LRCLIB.', hint: '' }
+}
+
+function hostOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).host
+  } catch {
+    return endpoint
+  }
+}
+
+/**
  * Where the publish call goes: the relay on the app's own host when the build was
  * told one, and LRCLIB directly otherwise. Direct works only where CORS does not
  * apply (the tests, a Node client); every browser refuses it, which is why a
@@ -87,11 +154,32 @@ export async function requestChallenge(fetcher: typeof fetch = fetch): Promise<C
       headers: { 'X-User-Agent': LRCLIB_CLIENT },
     })
   } catch {
-    throw new Error('LRCLIB could not be reached from this browser.')
+    throw new PublishError(
+      'challenge',
+      'LRCLIB never answered the challenge request — step 1 did not leave the phone.',
+      'Nothing was sent. Check the connection and publish again; if it keeps happening, LRCLIB is unreachable from this network.',
+    )
   }
-  if (!res.ok) throw new Error(`LRCLIB would not hand out a challenge (${res.status}).`)
-  const data = (await res.json()) as Partial<Challenge>
-  if (!data.prefix || !data.target) throw new Error('LRCLIB sent a challenge this app cannot read.')
+  if (!res.ok) {
+    throw new PublishError(
+      'challenge',
+      `LRCLIB would not hand out a challenge (${res.status}).`,
+      res.status === 429
+        ? 'LRCLIB is rate limiting this connection and sends Retry-After in seconds — wait that long, then publish again.'
+        : res.status >= 500
+          ? 'The fault is on LRCLIB’s side. Nothing was sent; try again in a minute.'
+          : 'LRCLIB refused the challenge request, so no lyrics were sent. Try again shortly.',
+      res.status,
+    )
+  }
+  const data = (await res.json().catch(() => ({}))) as Partial<Challenge>
+  if (!data.prefix || !data.target) {
+    throw new PublishError(
+      'challenge',
+      'LRCLIB answered with a challenge this app cannot read.',
+      'This build is out of date with LRCLIB’s challenge format and needs an app update.',
+    )
+  }
   return { prefix: data.prefix, target: data.target.trim().toLowerCase() }
 }
 
@@ -214,16 +302,98 @@ export async function solveChallenge(
   return found.nonce
 }
 
-async function problemFrom(res: Response): Promise<string> {
+/**
+ * A refusal, named by the hop that gave it. LRCLIB answers with
+ * `{message, name}`; the relay answers with `{message}` alone, so on a relayed
+ * call a body without a name is the relay talking and not LRCLIB.
+ */
+async function publishRefusal(
+  res: Response,
+  relayed: boolean,
+  endpoint: string,
+): Promise<PublishError> {
   const body = await res.text()
+  let answer: { message?: string; name?: string } = {}
   try {
-    const parsed = JSON.parse(body) as { message?: string; name?: string }
-    if (parsed.message) return `LRCLIB said no: ${parsed.message}`
-    if (parsed.name) return `LRCLIB said no (${parsed.name}).`
+    const parsed = JSON.parse(body) as unknown
+    if (parsed && typeof parsed === 'object') answer = parsed as { message?: string; name?: string }
   } catch {
-    // Not JSON: fall through to the status.
+    // Not JSON: the status is all there is to report.
   }
-  return `LRCLIB answered ${res.status}.`
+  const said = answer.message ? ` — “${answer.message}”` : ''
+  const status = res.status
+
+  // A host without the relay answers its own 404, which LRCLIB never would.
+  if (status === 404 && relayed) {
+    return new PublishError(
+      'relay',
+      `The LRCLIB relay is not deployed on this build’s host (404 at ${endpoint}).`,
+      'That host has no /lrclib/publish route, so the token never left the phone. VITE_SONG_PAGE_URL has to point at the Worker that serves the relay.',
+      status,
+    )
+  }
+  if (status === 502 && relayed) {
+    return new PublishError(
+      'relay',
+      `The relay could not pass the publish to LRCLIB (502)${said}.`,
+      'The token and lyrics did reach the relay, so the app side is fine — either the relay could not reach LRCLIB or the relay itself is down. Publish again in a minute.',
+      status,
+    )
+  }
+  if (status === 413 && relayed) {
+    return new PublishError(
+      'relay',
+      `The relay refused the lyrics as too large (413)${said}.`,
+      'Only a song far longer than normal gets here — trim the lyrics and publish again.',
+      status,
+    )
+  }
+  if (answer.name === 'IncorrectPublishTokenError') {
+    return new PublishError(
+      'lrclib',
+      `LRCLIB rejected the publish token (${status} IncorrectPublishTokenError)${said}.`,
+      'The proof of work was solved but LRCLIB would not take the token: a challenge expires after five minutes and a token works once. Publish again for a fresh one.',
+      status,
+    )
+  }
+  if (status === 429) {
+    return new PublishError(
+      'lrclib',
+      `LRCLIB is rate limiting this connection (429)${said}.`,
+      'LRCLIB puts how many seconds to wait in Retry-After. Wait that long, then publish again.',
+      status,
+    )
+  }
+  if (status >= 500) {
+    return new PublishError(
+      'lrclib',
+      `LRCLIB is failing on its side (${status})${said}.`,
+      'The lyrics reached LRCLIB and it answered with a server error — retry in a minute. Nothing in this build needs changing.',
+      status,
+    )
+  }
+  if (relayed && status === 400 && !answer.name) {
+    return new PublishError(
+      'relay',
+      `The relay refused the request (400)${said}.`,
+      'The relay never forwarded this one to LRCLIB — the request it received had no token or no lyrics in it.',
+      status,
+    )
+  }
+  if (status >= 400) {
+    return new PublishError(
+      'lrclib',
+      `LRCLIB refused the lyrics (${status}${answer.name ? ` ${answer.name}` : ''})${said}.`,
+      'LRCLIB rejected something in the record — its message above is the reason. Fix that and publish again.',
+      status,
+    )
+  }
+  return new PublishError(
+    'unknown',
+    `The publish did not succeed (${status})${said}.`,
+    'Publish again; if it keeps happening, the status above is what to report.',
+    status,
+  )
 }
 
 /** Publishes the timed lyrics and resolves once LRCLIB has them (201). */
@@ -232,12 +402,27 @@ export async function publishLyrics(
   { fetchImpl, ...opts }: PublishOptions = {},
 ): Promise<void> {
   const problem = publishProblem(input)
-  if (problem) throw new Error(problem)
+  if (problem) {
+    throw new PublishError(
+      'fields',
+      problem,
+      'Everything else is still here — fix that field and press Publish again.',
+    )
+  }
   const fetcher = fetchImpl ?? fetch
   const endpoint = publishEndpoint(opts.relayUrl)
   const relayed = endpoint !== `${LRCLIB_API}/publish`
   const challenge = await requestChallenge(fetcher)
-  const nonce = await solveChallenge(challenge.prefix, challenge.target, opts)
+  let nonce: string
+  try {
+    nonce = await solveChallenge(challenge.prefix, challenge.target, opts)
+  } catch (error) {
+    throw new PublishError(
+      'token',
+      error instanceof Error ? error.message : 'The token search failed.',
+      'Nothing was sent to LRCLIB. Press Publish again to ask for a fresh challenge.',
+    )
+  }
   let res: Response
   try {
     res = await fetcher(endpoint, {
@@ -258,15 +443,22 @@ export async function publishLyrics(
       signal: opts.signal,
     })
   } catch {
-    throw new Error(
+    if (opts.signal?.aborted) {
+      throw new PublishError(
+        relayed ? 'relay' : 'lrclib',
+        'Stopped before LRCLIB answered.',
+        'Whether it was published is not known; open the song on LRCLIB before publishing again.',
+      )
+    }
+    throw new PublishError(
+      'relay',
       relayed
-        ? 'The lyrics could not be sent to LRCLIB — the relay did not answer.'
-        : 'LRCLIB refuses the publish token from a browser, and this build has no relay: set VITE_SONG_PAGE_URL.',
+        ? `The relay at ${hostOf(endpoint)} did not answer — the token never left the phone.`
+        : 'This build has no publish relay (VITE_SONG_PAGE_URL is empty), so the token cannot leave the browser.',
+      relayed
+        ? 'That host is unreachable or refused the request. Check the network, then publish again.'
+        : 'LRCLIB’s CORS policy blocks X-Publish-Token, so a direct browser publish can never work: this build needs VITE_SONG_PAGE_URL pointing at the relay.',
     )
   }
-  // A host without the relay answers its own 404, which LRCLIB never would.
-  if (res.status === 404 && relayed) {
-    throw new Error('The LRCLIB relay is not deployed on this build\u2019s host.')
-  }
-  if (!res.ok) throw new Error(await problemFrom(res))
+  if (!res.ok) throw await publishRefusal(res, relayed, endpoint)
 }
