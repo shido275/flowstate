@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { CloudUpload, Copy, Download, Loader2, Play, Square, Timer, Upload } from 'lucide-react'
 import type { Song, Take } from '../types'
 import { uid } from '../types'
@@ -60,7 +60,6 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
   const barMs = (60_000 / Math.max(40, song.bpm)) * 4
   const [times, setTimes] = useState<number[]>(() => lines.map((_, index) => Math.round(index * barMs)))
   const [running, setRunning] = useState(false)
-  const [elapsed, setElapsed] = useState(0)
   const [nextIndex, setNextIndex] = useState(0)
   const [artist, setArtist] = useState(song.artist ?? '')
   const [album, setAlbum] = useState(song.album ?? '')
@@ -81,6 +80,17 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
     true,
   )
   const startRef = useRef(0)
+  // Stamps come in faster than a render: a thumb can land twice inside one
+  // frame, and the second tap has to take the bar after the first rather than
+  // overwrite it. The ref is the real pointer, the state only paints it.
+  const nextIndexRef = useRef(0)
+  const runningRef = useRef(false)
+  runningRef.current = running
+  const setPointer = (value: number) => {
+    nextIndexRef.current = value
+    setNextIndex(value)
+  }
+  const listRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<BeatEngine | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const songFileRef = useRef<HTMLInputElement | null>(null)
@@ -99,14 +109,18 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
     setTimes((previous) =>
       previous.length === lines.length ? previous : lines.map((_, index) => Math.round(index * barMs)),
     )
-    setNextIndex((previous) => Math.min(previous, lines.length))
+    setPointer(Math.min(nextIndexRef.current, lines.length))
   }, [lines.length, barMs])
 
+  // Keep the bar being timed in the middle of its own list, so a stamp always
+  // lands on the line the writer is looking at. Only that list scrolls.
   useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => setElapsed(clockMs(audioRef.current, startRef.current)), 100)
-    return () => window.clearInterval(timer)
-  }, [running])
+    const list = listRef.current
+    if (!list || !running) return
+    const row = list.children[nextIndex] as HTMLElement | undefined
+    if (!row) return
+    list.scrollTop = Math.max(0, row.offsetTop - list.clientHeight / 2 + row.offsetHeight / 2)
+  }, [nextIndex, running])
 
   const releaseTakeUrl = () => {
     if (takeUrlRef.current) URL.revokeObjectURL(takeUrlRef.current)
@@ -134,7 +148,6 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
   }, [])
 
   const play = async () => {
-    setElapsed(0)
     audioRef.current?.pause()
     audioRef.current = null
     releaseTakeUrl()
@@ -157,10 +170,8 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
         takeUrlRef.current = url
         const audio = new Audio(url)
         audio.loop = false
-        audio.onended = () => {
-          setRunning(false)
-          setElapsed(0)
-        }
+        // The clock resets itself when the run ends.
+        audio.onended = () => setRunning(false)
         audioRef.current = audio
         void audio.play().catch(() => onNotify('Could not play that full song'))
       } finally {
@@ -187,7 +198,7 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
     // are editable afterwards by stamping again.
     startRef.current = performance.now()
     setRunning(true)
-    if (nextIndex >= lines.length) setNextIndex(0)
+    if (nextIndexRef.current >= lines.length) setPointer(0)
   }
 
   const pickSongFile = async (file: File) => {
@@ -225,35 +236,44 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
   }
 
   const stamp = () => {
-    if (!running) {
+    if (!runningRef.current) {
       onNotify('Start the song or beat first, then stamp each bar as it lands')
       return
     }
+    if (!lines.length) return
     const at = Math.round(clockMs(audioRef.current, startRef.current))
+    const index = Math.min(nextIndexRef.current, lines.length - 1)
     setTimes((previous) => {
       const next = [...previous]
-      next[nextIndex] = at
+      next[index] = at
       return next
     })
-    if (nextIndex + 1 >= lines.length) {
+    const after = index + 1
+    setPointer(after)
+    if (after >= lines.length) {
       stop()
-      setNextIndex(lines.length)
       onNotify('Every bar has a stamp')
-    } else {
-      setNextIndex(nextIndex + 1)
     }
   }
+
+  // One listener for the whole session: it reads the latest stamp through a ref
+  // instead of being torn down and rebuilt on every tick of state.
+  const stampRef = useRef(stamp)
+  stampRef.current = stamp
 
   useEffect(() => {
     if (!running) return
     const onKey = (event: KeyboardEvent) => {
       if (event.code !== 'Space' || event.metaKey || event.ctrlKey) return
+      const target = event.target as HTMLElement | null
+      // A space typed into the artist or album field is a space, not a stamp.
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
       event.preventDefault()
-      stamp()
+      stampRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [running])
 
   const publish = async () => {
     setError('')
@@ -298,7 +318,7 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
       <div className="sync-clock">
         <div>
           <span className="eyebrow">Clock</span>
-          <strong>{lrcStamp(elapsed)}</strong>
+          <SyncClock running={running} audioRef={audioRef} startRef={startRef} />
         </div>
         {running ? (
           <button className="primary-btn sm" onClick={stop}>
@@ -310,8 +330,8 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
             {fetching ? 'Fetching…' : take ? 'Play the full song' : 'Play the beat'}
           </button>
         )}
-        <button className="ghost-btn sm" onClick={stamp} disabled={!running}>
-          <Timer size={13} /> Stamp the next bar
+        <button className="stamp-btn" onClick={stamp} disabled={!running}>
+          <Timer size={15} /> Stamp the next bar
         </button>
       </div>
 
@@ -367,7 +387,7 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
         {filled} · stamps so far {stamped}. A bar with no words keeps its time but is left out of the file.
       </p>
 
-      <div className="sync-lines">
+      <div className="sync-lines" ref={listRef}>
         {lines.map((text, index) => (
           <div className={`sync-line ${index === nextIndex && running ? 'is-next' : ''}`} key={index}>
             <span className="sync-stamp">{lrcStamp(times[index] ?? 0)}</span>
@@ -468,4 +488,38 @@ export default function SyncedLyrics({ song, onUpdateSong, onNotify, onAudioAdde
       {error && <p className="lexicon-error">{error}</p>}
     </div>
   )
+}
+
+/**
+ * The clock is the one thing that changes ten times a second. Kept in its own
+ * component, those ticks repaint a single line of text instead of every timed
+ * bar, the LRC preview and the publish panel on a phone that is already busy
+ * playing audio — which is what made the stamp button feel like it was fighting
+ * back while a bar was being timed.
+ */
+function SyncClock({
+  running,
+  audioRef,
+  startRef,
+}: {
+  running: boolean
+  audioRef: MutableRefObject<HTMLAudioElement | null>
+  startRef: MutableRefObject<number>
+}) {
+  const [elapsed, setElapsed] = useState(0)
+
+  useEffect(() => {
+    if (!running) {
+      setElapsed(0)
+      return
+    }
+    setElapsed(clockMs(audioRef.current, startRef.current))
+    const timer = window.setInterval(
+      () => setElapsed(clockMs(audioRef.current, startRef.current)),
+      100,
+    )
+    return () => window.clearInterval(timer)
+  }, [running, audioRef, startRef])
+
+  return <strong>{lrcStamp(elapsed)}</strong>
 }
