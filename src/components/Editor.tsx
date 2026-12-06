@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   ArrowLeft, BookOpen, Bot, Captions, Check, CloudOff, Flame, History as HistoryIcon, ImageOff,
   ImagePlus, LayoutGrid, Maximize2, Minimize2, MonitorPlay, MoreHorizontal, Music2, Palette, Pause,
@@ -405,6 +405,99 @@ export default function Editor({
     onUpdateSong({ ...song, sections })
   }
 
+  // Bars move by dragging their grip, and the same move sits on the arrow keys
+  // so the order is reachable without a pointer. The gesture lives in refs and
+  // window listeners, which lets a bar be dropped into another section's list.
+  const songRef = useRef(song)
+  songRef.current = song
+  const lineDrag = useRef<{ sectionId: string; lineId: string; startX: number; startY: number; moved: boolean } | null>(null)
+  const lineDrop = useRef<{ lineId: string; after: boolean } | null>(null)
+  const [dragLine, setDragLine] = useState<string | null>(null)
+  const [dropLine, setDropLine] = useState<{ lineId: string; after: boolean } | null>(null)
+  const moveLineRef = useRef<(from: string, line: string, target: string, after: boolean) => void>(() => {})
+
+  moveLineRef.current = (fromSectionId, lineId, targetLineId, after) => {
+    const current = songRef.current
+    const sections = current.sections.map((s) => ({ ...s, lines: [...s.lines] }))
+    const source = sections.find((s) => s.id === fromSectionId)
+    const target = sections.find((s) => s.lines.some((l) => l.id === targetLineId))
+    if (!source || !target) return
+    const at = source.lines.findIndex((l) => l.id === lineId)
+    if (at < 0) return
+    const [moved] = source.lines.splice(at, 1)
+    let insert = target.lines.findIndex((l) => l.id === targetLineId)
+    if (insert < 0) insert = target.lines.length
+    else if (after) insert += 1
+    target.lines.splice(insert, 0, moved)
+    // A section always keeps one empty bar to write on.
+    if (source.lines.length === 0) source.lines.push(blankLine())
+    onUpdateSong({ ...current, sections })
+    setActiveLineId(lineId)
+  }
+
+  const beginLineDrag = (event: ReactPointerEvent<HTMLButtonElement>, sectionId: string, lineId: string) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    lineDrag.current = { sectionId, lineId, startX: event.clientX, startY: event.clientY, moved: false }
+  }
+
+  const nudgeLine = (sectionId: string, lineId: string, dir: -1 | 1) => {
+    const flat = song.sections.flatMap((s) => s.lines.map((l) => l.id))
+    const index = flat.indexOf(lineId)
+    const neighbour = flat[index + dir]
+    if (!neighbour) return
+    moveLineRef.current(sectionId, lineId, neighbour, dir > 0)
+  }
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const drag = lineDrag.current
+      if (!drag) return
+      if (!drag.moved) {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 7) return
+        drag.moved = true
+        setDragLine(drag.lineId)
+      }
+      const row = (document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null)
+        ?.closest<HTMLElement>('[data-line-id]')
+      const id = row?.dataset.lineId
+      if (!row || !id || id === drag.lineId) {
+        lineDrop.current = null
+        setDropLine(null)
+        return
+      }
+      const rect = row.getBoundingClientRect()
+      const hint = { lineId: id, after: event.clientY > rect.top + rect.height / 2 }
+      lineDrop.current = hint
+      setDropLine(hint)
+    }
+    const finish = () => {
+      const drag = lineDrag.current
+      const drop = lineDrop.current
+      lineDrag.current = null
+      lineDrop.current = null
+      setDragLine(null)
+      setDropLine(null)
+      if (drag?.moved && drop) moveLineRef.current(drag.sectionId, drag.lineId, drop.lineId, drop.after)
+    }
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      lineDrag.current = null
+      lineDrop.current = null
+      setDragLine(null)
+      setDropLine(null)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    window.addEventListener('keydown', cancel)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      window.removeEventListener('keydown', cancel)
+    }
+  }, [])
+
   const deleteSection = (sectionId: string) => {
     if (song.sections.length <= 1) {
       onNotify('Every song needs at least one section')
@@ -793,6 +886,10 @@ export default function Editor({
                       avgSyllables={avg}
                       maxSyllables={max}
                       active={activeLineId === line.id}
+                      dragging={dragLine === line.id}
+                      dropHint={dropLine?.lineId === line.id ? (dropLine.after ? 'after' : 'before') : null}
+                      onGrab={(event) => beginLineDrag(event, section.id, line.id)}
+                      onMove={(dir) => nudgeLine(section.id, line.id, dir)}
                       registerRef={registerRef}
                       onFocus={() => setActiveLineId(line.id)}
                       onChangeText={(text) => patchLine(section.id, line.id, { text })}

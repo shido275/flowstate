@@ -399,6 +399,16 @@ export default function App() {
     [notify],
   )
 
+  /** The strip's order is the list's order, so a drag writes the whole list back. */
+  const reorderFolders = useCallback((next: string[]) => {
+    setState((prev) => {
+      const ordered = next.filter((name) => prev.folders.includes(name))
+      // Anything the caller left out keeps its place at the end rather than vanishing.
+      for (const name of prev.folders) if (!ordered.includes(name)) ordered.push(name)
+      return { ...prev, folders: ordered }
+    })
+  }, [])
+
   /** Renaming a group renames it on its songs too; the old name is tombstoned. */
   const renameFolder = useCallback(
     (from: string, to: string) => {
@@ -778,6 +788,7 @@ export default function App() {
           onCreateFolder={createFolder}
           onRenameFolder={renameFolder}
           onDeleteFolder={deleteFolder}
+          onReorderFolders={reorderFolders}
           onMoveSong={(id, folder) =>
             setState((prev) => ({
               ...prev,

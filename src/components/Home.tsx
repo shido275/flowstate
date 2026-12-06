@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  Cloud, CloudOff, ExternalLink, Flame, Folder, Globe, ImageOff, ListFilter, Moon, MoreHorizontal,
-  Music2, Pencil, Plus, RotateCcw, Search, Settings as SettingsIcon, Sun, Trash2, Upload, X,
+  Cloud, CloudOff, ExternalLink, Flame, Folder, Globe, GripVertical, ImageOff, ListFilter, Moon,
+  MoreHorizontal, Music2, Pencil, Plus, RotateCcw, Search, Settings as SettingsIcon, Sun, Trash2,
+  Upload, X,
 } from 'lucide-react'
 import type { Settings, Song, Genre } from '../types'
 import { DEFAULT_FOLDER, GENRE_LABELS, GENRE_OPTIONS, lineCount, todayKey } from '../types'
@@ -30,6 +31,7 @@ interface Props {
   onCreateFolder: (name: string) => void
   onRenameFolder: (from: string, to: string) => void
   onDeleteFolder: (name: string) => void
+  onReorderFolders: (folders: string[]) => void
   onDeleteSong: (id: string) => void
   onRestoreSong: (id: string) => void
   onPurgeSong: (id: string) => void
@@ -55,7 +57,7 @@ const snippetOf = (song: Song) => {
 export default function Home(props: Props) {
   const {
     songs, folders, settings, lexicon, streak, streakDays, resolvedTheme, onCreateSong, onOpenSong,
-    onRenameSong, onMoveSong, onCreateFolder, onRenameFolder, onDeleteFolder,
+    onRenameSong, onMoveSong, onCreateFolder, onRenameFolder, onDeleteFolder, onReorderFolders,
     onDeleteSong, onRestoreSong, onPurgeSong,
     onDuplicateSong, onUpdateSettings, onUpdateLexicon, onImportBackup, onExportBackup,
     onDeleteAllSongs, onNotify, onToggleTheme, cloud,
@@ -84,6 +86,118 @@ export default function Home(props: Props) {
   const [armedTakeDown, setArmedTakeDown] = useState<string | null>(null)
   const [takingDown, setTakingDown] = useState<string | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
+  const stripRef = useRef<HTMLDivElement>(null)
+
+  // The strip holds every group on one line, so on a desktop it runs past the
+  // edge. A wheel is vertical and the strip is horizontal, so a vertical wheel
+  // over it scrolls the strip — until it reaches an end, where it is handed back
+  // to the page. Registered natively because React's wheel listener is passive.
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!strip) return
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+      const max = strip.scrollWidth - strip.clientWidth
+      if (max <= 0) return
+      const next = strip.scrollLeft + event.deltaY
+      if ((next < 0 && strip.scrollLeft <= 0) || (next > max && strip.scrollLeft >= max)) return
+      event.preventDefault()
+      strip.scrollLeft = Math.min(max, Math.max(0, next))
+    }
+    strip.addEventListener('wheel', onWheel, { passive: false })
+    return () => strip.removeEventListener('wheel', onWheel)
+    // The strip only exists once the library has songs, so re-run when it appears.
+  }, [songs.length])
+
+  // Groups sit in a list, so their order is the list's own order. A drag writes
+  // that order back; refs carry the live gesture and state only paints the drop
+  // line, because a pointermove is far faster than a render.
+  const groupDrag = useRef<{ from: string; startX: number; startY: number; moved: boolean; mouse: boolean } | null>(null)
+  const groupDrop = useRef<{ name: string; after: boolean } | null>(null)
+  const [dragGroup, setDragGroup] = useState<string | null>(null)
+  const [dropGroup, setDropGroup] = useState<{ name: string; after: boolean } | null>(null)
+
+  const reorderGroups = (from: string, to: string, after: boolean) => {
+    if (from === to) return
+    const next = folders.filter((f) => f !== from)
+    const index = next.indexOf(to)
+    if (index < 0) return
+    next.splice(index + (after ? 1 : 0), 0, from)
+    onReorderFolders(next)
+  }
+
+  const moveGroup = (name: string, dir: -1 | 1) => {
+    const index = folders.indexOf(name)
+    const target = index + dir
+    if (index < 0 || target < 0 || target >= folders.length) return
+    const next = [...folders]
+    const [item] = next.splice(index, 1)
+    next.splice(target, 0, item)
+    onReorderFolders(next)
+  }
+
+  const beginGroupDrag = (event: ReactPointerEvent, name: string) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    groupDrag.current = {
+      from: name,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+      mouse: event.pointerType === 'mouse',
+    }
+  }
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const drag = groupDrag.current
+      if (!drag) return
+      if (!drag.moved) {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return
+        drag.moved = true
+        setDragGroup(drag.from)
+      }
+      if (drag.mouse) event.preventDefault()
+      const row = (document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null)
+        ?.closest<HTMLElement>('[data-group-row]')
+      const name = row?.dataset.groupRow
+      if (!row || !name || name === drag.from) {
+        groupDrop.current = null
+        setDropGroup(null)
+        return
+      }
+      const rect = row.getBoundingClientRect()
+      const hint = { name, after: event.clientY > rect.top + rect.height / 2 }
+      groupDrop.current = hint
+      setDropGroup(hint)
+    }
+    const finish = () => {
+      const drag = groupDrag.current
+      const drop = groupDrop.current
+      groupDrag.current = null
+      groupDrop.current = null
+      setDragGroup(null)
+      setDropGroup(null)
+      if (drag?.moved && drop) reorderGroups(drag.from, drop.name, drop.after)
+    }
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      groupDrag.current = null
+      groupDrop.current = null
+      setDragGroup(null)
+      setDropGroup(null)
+    }
+    window.addEventListener('pointermove', move, { passive: false })
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    window.addEventListener('keydown', cancel)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      window.removeEventListener('keydown', cancel)
+    }
+  }, [folders, onReorderFolders])
 
   // A reset link signs you in; ask for the new password instead of leaving you
   // at the library wondering why the link "did nothing".
@@ -318,17 +432,17 @@ export default function Home(props: Props) {
           </div>
           <div className="group-strip">
             <div className="group-strip-head">
-              <span className="eyebrow">Groups · albums, EPs &amp; singles</span>
+              <span className="eyebrow">Groups</span>
               <div className="group-strip-actions">
-                <button className="ghost-btn sm" onClick={() => setGroupOpen(true)}>
-                  <Plus size={13} /> New album or EP
+                <button className="ghost-btn sm" onClick={() => setGroupOpen(true)} title="New album or EP">
+                  <Plus size={13} /> New
                 </button>
                 <button className="ghost-btn sm" onClick={() => setManageOpen(true)}>
                   <Pencil size={13} /> Manage
                 </button>
               </div>
             </div>
-            <div className="folder-row">
+            <div className="folder-row" ref={stripRef}>
               <button className={`chip ${filter === 'all' ? 'is-on' : ''}`} onClick={() => setFilter('all')}>
                 All <span className="chip-count">{active.length}</span>
               </button>
@@ -536,7 +650,7 @@ export default function Home(props: Props) {
         <div className="sheet-head">
           <div>
             <span className="eyebrow">Groups</span>
-            <h2>Rename or remove</h2>
+            <h2>Reorder, rename or remove</h2>
           </div>
           <IconButton onClick={() => { setManageOpen(false); setEditGroup(null) }} aria-label="Close">
             <X size={16} />
@@ -544,15 +658,41 @@ export default function Home(props: Props) {
         </div>
         <div className="details-body">
           <p className="tool-note">
-            Renaming a group renames it on every song inside it. Removing one moves its songs
-            back to {DEFAULT_FOLDER}, so nothing is lost — that is how an album created by
-            mistake goes away.
+            Drag a group by its handle — or focus the handle and use the arrow keys — to choose
+            the order the filters appear in. Renaming renames it on every song inside it, and
+            removing one moves its songs back to {DEFAULT_FOLDER}, so nothing is lost.
           </p>
           <div className="group-manage">
             {folders.map((f) => {
               const count = active.filter((s) => s.folder === f).length
               return (
-                <div className="group-manage-row" key={f}>
+                <div
+                  className={[
+                    'group-manage-row',
+                    dragGroup === f ? 'is-dragging' : '',
+                    dropGroup?.name === f ? (dropGroup.after ? 'is-drop-after' : 'is-drop-before') : '',
+                  ].join(' ').trim()}
+                  key={f}
+                  data-group-row={f}
+                  onPointerDown={(event) => {
+                    if (event.pointerType !== 'mouse') return
+                    if ((event.target as HTMLElement).closest('button, input, select, a')) return
+                    beginGroupDrag(event, f)
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="group-grip"
+                    aria-label={`Reorder ${f}`}
+                    title="Drag to reorder · arrow keys also move it"
+                    onPointerDown={(event) => beginGroupDrag(event, f)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowUp') { event.preventDefault(); moveGroup(f, -1) }
+                      if (event.key === 'ArrowDown') { event.preventDefault(); moveGroup(f, 1) }
+                    }}
+                  >
+                    <GripVertical size={13} />
+                  </button>
                   {editGroup === f ? (
                     <input
                       autoFocus

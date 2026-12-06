@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  Bookmark, Layers, Loader2, Mic, Play, Sparkles, Square, Trash2, X,
+  Bookmark, GripVertical, Layers, Loader2, Mic, Play, Sparkles, Square, Trash2, X,
 } from 'lucide-react'
 import type { Line, Settings, Song, Take } from '../types'
 import { uid } from '../types'
@@ -49,6 +49,10 @@ interface Props {
   avgSyllables: number
   maxSyllables: number
   active: boolean
+  dragging: boolean
+  dropHint: 'before' | 'after' | null
+  onGrab: (event: ReactPointerEvent<HTMLButtonElement>) => void
+  onMove: (dir: -1 | 1) => void
   registerRef: (id: string, el: HTMLTextAreaElement | null) => void
   onFocus: () => void
   onChangeText: (text: string) => void
@@ -92,7 +96,8 @@ function useAutoSize(text: string, fontScale: number) {
 
 export default function LineRow({
   line, index, sectionId, song, settings, families, prevText, schemeLetter,
-  avgSyllables, maxSyllables, active, registerRef, onFocus, onChangeText,
+  avgSyllables, maxSyllables, active, dragging, dropHint, onGrab, onMove, registerRef,
+  onFocus, onChangeText,
   onUpdateLine, onSplit, onPasteLines, onDeleteEmpty, onNavigate, onOpenWord,
   onDelete, onSaveToVault, onNotify, cloud,
 }: Props) {
@@ -321,7 +326,28 @@ export default function LineRow({
   const hasExtras = line.drafts.length > 0 || line.takes.length > 0
 
   return (
-    <div className={`line ${active ? 'is-active' : ''}`} data-line-id={line.id}>
+    <div
+      className={[
+        'line',
+        active ? 'is-active' : '',
+        dragging ? 'is-dragging' : '',
+        dropHint ? `is-drop-${dropHint}` : '',
+      ].join(' ').trim()}
+      data-line-id={line.id}
+    >
+      <button
+        type="button"
+        className="line-grip"
+        aria-label={`Move bar ${index + 1}`}
+        title="Drag to move this bar · arrow keys also move it"
+        onPointerDown={onGrab}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowUp') { event.preventDefault(); onMove(-1) }
+          if (event.key === 'ArrowDown') { event.preventDefault(); onMove(1) }
+        }}
+      >
+        <GripVertical size={12} />
+      </button>
       <span className="line-index" aria-hidden>{String(index + 1).padStart(2, '0')}</span>
       <div className="line-main">
         <div className="line-field">

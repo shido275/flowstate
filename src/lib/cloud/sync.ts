@@ -195,8 +195,10 @@ export function mergePrefs(local: PrefsDoc, remote: Partial<PrefsDoc>): PrefsDoc
     // A key never comes back from the account; this device keeps its own.
     settings: { ...local.settings, ...(remote.settings ?? {}), aiApiKey: local.settings.aiApiKey },
     // Folders are additive, but a name removed on either side stays gone; Drafts
-    // is built in and always survives.
-    folders: Array.from(new Set([...(remote.folders ?? []), ...local.folders])).filter(
+    // is built in and always survives. This device's order leads, because the
+    // order is something a person arranged by hand and only the names belong to
+    // the account.
+    folders: Array.from(new Set([...local.folders, ...(remote.folders ?? [])])).filter(
       (name) => name === DEFAULT_FOLDER || !(name in removedFolders),
     ),
     removedFolders,

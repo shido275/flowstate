@@ -147,7 +147,7 @@ describe('mergePrefs', () => {
       vault: [snippet('r1', 20), snippet('shared', 5)],
       lexicon: { read: 'RED' },
     })
-    expect(merged.folders).toEqual(['Singles', 'Drafts', 'EP'])
+    expect(merged.folders).toEqual(['Drafts', 'EP', 'Singles'])
     expect(merged.vault.map((s) => s.id)).toEqual(['r1', 'l1', 'shared'])
     expect(merged.vault.filter((s) => s.id === 'shared')).toHaveLength(1)
     expect(merged.lexicon).toEqual({ nginx: 'N GIN X', read: 'RED' })
