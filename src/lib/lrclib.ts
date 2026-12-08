@@ -45,10 +45,15 @@ export interface SolveOptions {
   workers?: number
 }
 
+/** Pauses between a rate-limited call and its single retry; the tests pass a no-op. */
+export type RetryWait = (ms: number, signal?: AbortSignal) => Promise<void>
+
 export interface PublishOptions extends SolveOptions {
   fetchImpl?: typeof fetch
   /** Override the relay base; the tests use one, the app reads the env. */
   relayUrl?: string | null
+  /** Stands in for the real pause in tests, so a Retry-After does not sleep. */
+  retryWait?: RetryWait
 }
 
 /**
@@ -118,6 +123,43 @@ function hostOf(endpoint: string): string {
   }
 }
 
+/** A Retry-After longer than this is honoured up to here, then retried anyway. */
+const MAX_RETRY_WAIT_MS = 60_000
+/** Nothing useful to go on: a short beat rather than hammering LRCLIB at once. */
+const DEFAULT_RETRY_WAIT_MS = 5_000
+
+/**
+ * How long LRCLIB asked us to wait: `Retry-After` is either a number of seconds
+ * or an HTTP date. A wild value is capped so a phone is never parked for an
+ * hour, and a missing or unreadable one falls back to a short pause.
+ */
+export function retryAfterMs(res: Response, now = Date.now()): number {
+  const header = res.headers.get('Retry-After')?.trim()
+  if (header) {
+    const seconds = Number(header)
+    if (Number.isFinite(seconds)) return Math.min(MAX_RETRY_WAIT_MS, Math.max(0, seconds * 1000))
+    const at = Date.parse(header)
+    if (Number.isFinite(at)) return Math.min(MAX_RETRY_WAIT_MS, Math.max(0, at - now))
+  }
+  return DEFAULT_RETRY_WAIT_MS
+}
+
+const pause: RetryWait = (ms, signal) => {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new Error('Stopped while waiting out LRCLIB’s rate limit.'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /**
  * Where the publish call goes: the relay on the app's own host when the build was
  * told one, and LRCLIB directly otherwise. Direct works only where CORS does not
@@ -146,14 +188,32 @@ export function publishProblem(input: PublishInput): string | null {
   return null
 }
 
-export async function requestChallenge(fetcher: typeof fetch = fetch): Promise<Challenge> {
-  let res: Response
-  try {
-    res = await fetcher(`${LRCLIB_API}/request-challenge`, {
+export async function requestChallenge(
+  fetcher: typeof fetch = fetch,
+  { signal, retryWait }: { signal?: AbortSignal; retryWait?: RetryWait } = {},
+): Promise<Challenge> {
+  const ask = () =>
+    fetcher(`${LRCLIB_API}/request-challenge`, {
       method: 'POST',
       headers: { 'X-User-Agent': LRCLIB_CLIENT },
+      signal,
     })
+  let res: Response
+  try {
+    res = await ask()
+    // Same treatment as a rate-limited publish: wait what LRCLIB asks, ask once more.
+    if (res.status === 429) {
+      await (retryWait ?? pause)(retryAfterMs(res), signal)
+      res = await ask()
+    }
   } catch {
+    if (signal?.aborted) {
+      throw new PublishError(
+        'challenge',
+        'Stopped before LRCLIB handed out a challenge.',
+        'Nothing was sent. Publish again when you are ready.',
+      )
+    }
     throw new PublishError(
       'challenge',
       'LRCLIB never answered the challenge request — step 1 did not leave the phone.',
@@ -165,7 +225,7 @@ export async function requestChallenge(fetcher: typeof fetch = fetch): Promise<C
       'challenge',
       `LRCLIB would not hand out a challenge (${res.status}).`,
       res.status === 429
-        ? 'LRCLIB is rate limiting this connection and sends Retry-After in seconds — wait that long, then publish again.'
+        ? 'LRCLIB rate limited the challenge request even after the wait it asked for. Give it a few minutes, then publish again.'
         : res.status >= 500
           ? 'The fault is on LRCLIB’s side. Nothing was sent; try again in a minute.'
           : 'LRCLIB refused the challenge request, so no lyrics were sent. Try again shortly.',
@@ -311,6 +371,8 @@ async function publishRefusal(
   res: Response,
   relayed: boolean,
   endpoint: string,
+  /** How long the publish paused for a first 429 before sending again. */
+  waitedMs = 0,
 ): Promise<PublishError> {
   const body = await res.text()
   let answer: { message?: string; name?: string } = {}
@@ -357,10 +419,11 @@ async function publishRefusal(
     )
   }
   if (status === 429) {
+    const paused = waitedMs > 0 ? `${Math.max(1, Math.round(waitedMs / 1000))}s` : 'the wait'
     return new PublishError(
       'lrclib',
-      `LRCLIB is rate limiting this connection (429)${said}.`,
-      'LRCLIB puts how many seconds to wait in Retry-After. Wait that long, then publish again.',
+      `LRCLIB is still rate limiting this connection (429)${said}.`,
+      `The publish already paused ${paused} for the Retry-After and sent the token once more; LRCLIB limited that retry too, so nothing was written. Give it a few minutes, then publish again.`,
       status,
     )
   }
@@ -412,7 +475,10 @@ export async function publishLyrics(
   const fetcher = fetchImpl ?? fetch
   const endpoint = publishEndpoint(opts.relayUrl)
   const relayed = endpoint !== `${LRCLIB_API}/publish`
-  const challenge = await requestChallenge(fetcher)
+  const challenge = await requestChallenge(fetcher, {
+    signal: opts.signal,
+    retryWait: opts.retryWait,
+  })
   let nonce: string
   try {
     nonce = await solveChallenge(challenge.prefix, challenge.target, opts)
@@ -423,13 +489,13 @@ export async function publishLyrics(
       'Nothing was sent to LRCLIB. Press Publish again to ask for a fresh challenge.',
     )
   }
-  let res: Response
-  try {
-    res = await fetcher(endpoint, {
+  const token = `${challenge.prefix}:${nonce}`
+  const send = () =>
+    fetcher(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Publish-Token': `${challenge.prefix}:${nonce}`,
+        'X-Publish-Token': token,
         'X-User-Agent': LRCLIB_CLIENT,
       },
       body: JSON.stringify({
@@ -442,12 +508,25 @@ export async function publishLyrics(
       }),
       signal: opts.signal,
     })
+  // A rate limit is a wait, not a dead end: LRCLIB says how long, the same
+  // token goes again once, and only a second 429 is reported as the stop it is.
+  let res: Response
+  let waited = 0
+  try {
+    res = await send()
+    if (res.status === 429) {
+      waited = retryAfterMs(res)
+      await (opts.retryWait ?? pause)(waited, opts.signal)
+      res = await send()
+    }
   } catch {
     if (opts.signal?.aborted) {
       throw new PublishError(
         relayed ? 'relay' : 'lrclib',
-        'Stopped before LRCLIB answered.',
-        'Whether it was published is not known; open the song on LRCLIB before publishing again.',
+        waited ? 'Stopped while waiting out LRCLIB’s rate limit.' : 'Stopped before LRCLIB answered.',
+        waited
+          ? 'A rate-limited publish writes nothing, so publishing again once the wait is over is safe.'
+          : 'Whether it was published is not known; open the song on LRCLIB before publishing again.',
       )
     }
     throw new PublishError(
@@ -460,5 +539,5 @@ export async function publishLyrics(
         : 'LRCLIB’s CORS policy blocks X-Publish-Token, so a direct browser publish can never work: this build needs VITE_SONG_PAGE_URL pointing at the relay.',
     )
   }
-  if (!res.ok) throw await publishRefusal(res, relayed, endpoint)
+  if (!res.ok) throw await publishRefusal(res, relayed, endpoint, waited)
 }

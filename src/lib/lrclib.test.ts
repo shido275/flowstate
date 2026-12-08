@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { sha256Block, sha256Hex, sha256Scratch, sha256Words } from './sha256'
 import {
   LRCLIB_API, PublishError, publishEndpoint, publishFailure, publishLyrics, publishProblem,
-  publishStageTitle, requestChallenge, solveChallenge, type PublishInput,
+  publishStageTitle, requestChallenge, retryAfterMs, solveChallenge, type PublishInput,
 } from './lrclib'
 import { nonceFor, searchNonce, targetWords, underTarget } from './lrclibPow'
 import { buildLrc, lrcStamp, parseLrc, plainFromPoints, spreadByTempo, trackSeconds } from './lrc'
@@ -334,6 +334,26 @@ describe('lrclib', () => {
     const fetchImpl = (async () => new Response('nope', { status: 503 })) as unknown as typeof fetch
     await expect(requestChallenge(fetchImpl)).rejects.toThrow('503')
   })
+
+  it('retries a challenge request LRCLIB rate limited', async () => {
+    let asks = 0
+    const fetchImpl = (async () => {
+      asks += 1
+      if (asks === 1) {
+        return new Response('{}', { status: 429, headers: { 'Retry-After': '4' } })
+      }
+      return new Response(JSON.stringify({ prefix: 'abc', target: 'f'.repeat(64) }), { status: 200 })
+    }) as unknown as typeof fetch
+    const waits: number[] = []
+    const challenge = await requestChallenge(fetchImpl, {
+      retryWait: async (ms) => {
+        waits.push(ms)
+      },
+    })
+    expect(waits).toEqual([4000])
+    expect(asks).toBe(2)
+    expect(challenge.prefix).toBe('abc')
+  })
 })
 
 // The panel prints one of these per failed publish: on a phone, "it did not
@@ -357,7 +377,16 @@ describe('publish failures name the step', () => {
       if (url.endsWith('/request-challenge')) return challenge()
       return new Response(JSON.stringify(body), { status })
     }) as unknown as typeof fetch
-    return failureOf(publishLyrics(publishInput, { fetchImpl, batch: 64, relayUrl }))
+    return failureOf(
+      publishLyrics(publishInput, {
+        fetchImpl,
+        batch: 64,
+        relayUrl,
+        // The retry itself is what the rate-limit tests check; here it only has
+        // to not sleep, or the suite would sit out every Retry-After.
+        retryWait: async () => undefined,
+      }),
+    )
   }
 
   it('says the relay is not deployed when the host answers 404', async () => {
@@ -395,7 +424,120 @@ describe('publish failures name the step', () => {
 
     const limited = await refusal(429, { message: 'Too many requests', name: 'RateLimitExceeded' })
     expect(limited.stage).toBe('lrclib')
+    expect(limited.problem).toContain('still rate limiting')
     expect(limited.hint).toContain('Retry-After')
+  })
+
+  // A 429 is the one refusal that is not a dead end: LRCLIB says how long to
+  // wait, so the publish pauses and sends the same token once more before it
+  // calls the step a stop.
+  describe('a rate-limited publish waits and tries once more', () => {
+    const limited = (header?: string) =>
+      new Response(JSON.stringify({ message: 'Too many requests', name: 'RateLimitExceeded' }), {
+        status: 429,
+        headers: header === undefined ? undefined : { 'Retry-After': header },
+      })
+
+    it('waits out Retry-After and publishes on the retry', async () => {
+      const tokens: string[] = []
+      let posts = 0
+      const fetchImpl = (async (url: string, init: RequestInit) => {
+        if (url.endsWith('/request-challenge')) return challenge()
+        tokens.push((init.headers as Record<string, string>)['X-Publish-Token'])
+        posts += 1
+        return posts === 1 ? limited('7') : new Response('{}', { status: 201 })
+      }) as unknown as typeof fetch
+      const waits: number[] = []
+      await publishLyrics(publishInput, {
+        fetchImpl,
+        batch: 64,
+        relayUrl: 'https://previews.example',
+        retryWait: async (ms) => {
+          waits.push(ms)
+        },
+      })
+      expect(waits).toEqual([7000])
+      // A 429 writes nothing, so the token that was solved is still good to send.
+      expect(tokens).toHaveLength(2)
+      expect(tokens[1]).toBe(tokens[0])
+    })
+
+    it('keeps the step when the retry is limited too', async () => {
+      const fetchImpl = (async (url: string) =>
+        url.endsWith('/request-challenge') ? challenge() : limited('2')) as unknown as typeof fetch
+      const waits: number[] = []
+      const failure = await failureOf(
+        publishLyrics(publishInput, {
+          fetchImpl,
+          batch: 64,
+          relayUrl: 'https://previews.example',
+          retryWait: async (ms) => {
+            waits.push(ms)
+          },
+        }),
+      )
+      expect(waits).toEqual([2000])
+      expect(failure.stage).toBe('lrclib')
+      expect(failure.status).toBe(429)
+      expect(failure.problem).toContain('still rate limiting')
+      expect(failure.hint).toContain('paused 2s')
+      expect(failure.hint).toContain('nothing was written')
+      expect(publishStageTitle(failure.stage)).toContain('step 3')
+    })
+
+    it('waits for a challenge that is rate limited too', async () => {
+      let asks = 0
+      const fetchImpl = (async (url: string) => {
+        if (url.endsWith('/request-challenge')) {
+          asks += 1
+          return asks === 1 ? limited('1') : challenge()
+        }
+        return new Response('{}', { status: 201 })
+      }) as unknown as typeof fetch
+      const waits: number[] = []
+      await publishLyrics(publishInput, {
+        fetchImpl,
+        batch: 64,
+        relayUrl: '',
+        retryWait: async (ms) => {
+          waits.push(ms)
+        },
+      })
+      expect(waits).toEqual([1000])
+      expect(asks).toBe(2)
+    })
+
+    it('reads Retry-After as seconds, a date, or neither', () => {
+      expect(retryAfterMs(limited('30'))).toBe(30_000)
+      // A wild value is capped rather than parking the panel for an hour.
+      expect(retryAfterMs(limited('3600'))).toBe(60_000)
+      expect(retryAfterMs(limited())).toBe(5_000)
+      expect(retryAfterMs(limited('not a number'))).toBe(5_000)
+      const now = Date.parse('Tue, 08 Dec 2026 10:00:00 GMT')
+      expect(retryAfterMs(limited('Tue, 08 Dec 2026 10:00:20 GMT'), now)).toBe(20_000)
+      // A date already past means “now”, not a negative sleep.
+      expect(retryAfterMs(limited('Tue, 08 Dec 2026 09:00:00 GMT'), now)).toBe(0)
+    })
+
+    it('treats a stop during the wait as the writer stopping', async () => {
+      const controller = new AbortController()
+      const fetchImpl = (async (url: string) =>
+        url.endsWith('/request-challenge') ? challenge() : limited('30')) as unknown as typeof fetch
+      const failure = await failureOf(
+        publishLyrics(publishInput, {
+          fetchImpl,
+          batch: 64,
+          relayUrl: 'https://previews.example',
+          signal: controller.signal,
+          retryWait: async () => {
+            controller.abort()
+            throw new Error('Stopped while waiting.')
+          },
+        }),
+      )
+      expect(failure.problem).toContain('waiting out')
+      expect(failure.hint).toContain('writes nothing')
+    })
   })
 
   it('puts a validation refusal at LRCLIB, not at the relay', async () => {
