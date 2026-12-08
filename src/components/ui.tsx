@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { clampBpm, liveBpm, settleBpm } from '../lib/tempo'
+
+export { BPM_MAX, BPM_MIN } from '../lib/tempo'
 
 export function IconButton({
   children,
@@ -188,15 +191,14 @@ export function Segmented<T extends string>({
   )
 }
 
-export const BPM_MIN = 40
-export const BPM_MAX = 220
-
 /**
  * A tempo field you can actually type into. A number input that clamps on every
  * keystroke cannot be typed into: the "1" that starts 140 becomes 40, and the
  * next digit makes 400, which becomes 220. This keeps a draft string while you
  * type and commits the clamped number on blur or Enter, so a half-typed tempo is
- * never mistaken for the real one.
+ * never mistaken for the real one. A phone's number pad has no Enter and can
+ * leave the field without a blur, so a tempo is applied the moment the digits
+ * spell one rather than waiting to be told the typing is over.
  */
 export function BpmInput({
   value,
@@ -218,27 +220,33 @@ export function BpmInput({
     if (!editing.current) setDraft(String(value))
   }, [value])
 
-  const clamp = (n: number) => Math.min(BPM_MAX, Math.max(BPM_MIN, Math.round(n)))
-
   const commit = () => {
     editing.current = false
-    const parsed = Number(draft)
-    const next = draft.trim() && Number.isFinite(parsed) && parsed > 0 ? clamp(parsed) : value
+    const next = settleBpm(draft, value)
     setDraft(String(next))
     if (next !== value) onChange(next)
+  }
+
+  const type = (raw: string) => {
+    const next = raw.replace(/\D/g, '').slice(0, 3)
+    setDraft(next)
+    const live = liveBpm(next)
+    if (live !== null && live !== value) onChange(live)
   }
 
   return (
     <input
       type="text"
       inputMode="numeric"
+      enterKeyHint="done"
+      autoComplete="off"
       className={className}
       value={draft}
       aria-label={ariaLabel}
       onFocus={() => {
         editing.current = true
       }}
-      onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 3))}
+      onChange={(e) => type(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -249,7 +257,7 @@ export function BpmInput({
         e.preventDefault()
         const typed = Number(draft)
         const from = Number.isFinite(typed) && typed > 0 ? typed : value
-        const next = clamp(from + (e.key === 'ArrowUp' ? 1 : -1))
+        const next = clampBpm(from + (e.key === 'ArrowUp' ? 1 : -1))
         setDraft(String(next))
         onChange(next)
       }}

@@ -216,6 +216,11 @@ export default function Editor({
       const keyboardOpen = window.innerHeight - viewport.height > 120
       document.documentElement.classList.toggle('kb-open', keyboardOpen)
       document.documentElement.style.setProperty('--vvh', `${viewport.height}px`)
+      // How much of the screen the keys take, so the dock's tempo field can sit
+      // above them while it is being typed into. Android shrinks the layout
+      // viewport with the keyboard, which leaves this at zero and needs no lift.
+      const keys = Math.max(0, Math.round(window.innerHeight - viewport.height))
+      document.documentElement.style.setProperty('--kb', `${keys}px`)
     }
     update()
     viewport.addEventListener('resize', update)
@@ -223,6 +228,7 @@ export default function Editor({
       viewport.removeEventListener('resize', update)
       document.documentElement.classList.remove('kb-open')
       document.documentElement.style.removeProperty('--vvh')
+      document.documentElement.style.removeProperty('--kb')
     }
   }, [])
 
