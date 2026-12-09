@@ -1438,6 +1438,15 @@ input[type='range']::-moz-range-thumb {
 .setting-row em { font-style: normal; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .setting-row.column { flex-direction: column; align-items: stretch; gap: 9px; }
 .row-between { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.settings-bpm { display: flex; align-items: center; gap: 7px; flex: none; }
+.settings-bpm .text-input {
+  width: 62px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 9px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .group-copy { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
 .danger-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
 .settings-group.about p { color: var(--muted); font-size: 12.5px; line-height: 1.7; }

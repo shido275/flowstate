@@ -11,7 +11,7 @@ import {
 } from '../lib/storage'
 import { COWRITER_NOTE } from '../lib/wordbank'
 import { RHYME_SOURCES, RHYME_WORD_TOKEN } from '../lib/rhymeSites'
-import { BPM_MAX, BPM_MIN, IconButton, Segmented, Sheet, Switch } from './ui'
+import { BPM_MAX, BPM_MIN, BpmInput, IconButton, Segmented, Sheet, Switch } from './ui'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -307,8 +307,16 @@ export default function SettingsSheet({
           </div>
           <div className="setting-row column">
             <div className="row-between">
-              <div><span>Tempo</span><p>Also adjustable from the editor dock.</p></div>
-              <em>{settings.bpm} BPM</em>
+              <div><span>Tempo</span><p>Type an exact value, or drag the slider. Also adjustable from the editor dock.</p></div>
+              <div className="settings-bpm">
+                <BpmInput
+                  className="text-input"
+                  value={settings.bpm}
+                  onChange={(bpm) => onUpdate({ bpm })}
+                  ariaLabel="Exact tempo in BPM"
+                />
+                <em>BPM</em>
+              </div>
             </div>
             <input
               type="range"
