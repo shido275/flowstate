@@ -9,6 +9,7 @@ import '@fontsource/lora/600.css'
 import './styles.css'
 import App from './App'
 import PublicSong from './components/PublicSong'
+import UpdatePrompt from './components/UpdatePrompt'
 import { ensureDictionary } from './lib/engine'
 
 // A published song is read in its own page: the editor is not mounted, so a
@@ -25,13 +26,6 @@ if (!slug) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {slug ? <PublicSong slug={slug} /> : <App />}
+    <UpdatePrompt />
   </React.StrictMode>,
 )
-
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    void navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}sw.js`)
-      .catch(() => undefined)
-  })
-}
